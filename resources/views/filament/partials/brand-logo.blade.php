@@ -19,7 +19,13 @@
             P
         </div>
     @endif
-    <div class="ptsp-brand-text" style="min-width:0;">
+    <div
+        class="ptsp-brand-text"
+        x-data="{ isDesktop: window.innerWidth >= 1024 }"
+        x-on:resize.window="isDesktop = window.innerWidth >= 1024"
+        x-show="!isDesktop || !$store.sidebar || $store.sidebar.isOpen"
+        style="min-width:0;"
+    >
         <span style="display:block;font-size:14px;font-weight:800;color:#0f172a;letter-spacing:-0.01em;white-space:nowrap;">Admin PTSP</span>
         <span style="display:block;font-size:11px;font-weight:600;color:#047857;white-space:nowrap;">Kemenag Nganjuk</span>
     </div>

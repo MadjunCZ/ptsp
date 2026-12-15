@@ -71,7 +71,13 @@ try {
             P
         </div>
     @endif
-    <div class="ptsp-brand-text" style="min-width:0;">
+    <div
+        class="ptsp-brand-text"
+        x-data="{ isDesktop: window.innerWidth >= 1024 }"
+        x-on:resize.window="isDesktop = window.innerWidth >= 1024"
+        x-show="!isDesktop || !$store.sidebar || $store.sidebar.isOpen"
+        style="min-width:0;"
+    >
         <span style="display:block;font-size:14px;font-weight:800;color:#0f172a;letter-spacing:-0.01em;white-space:nowrap;">Admin PTSP</span>
         <span style="display:block;font-size:11px;font-weight:600;color:#047857;white-space:nowrap;">Kemenag Nganjuk</span>
     </div>
@@ -360,18 +366,20 @@ PHP;
         order: 1 !important;
         flex-shrink: 0 !important;
     }
+    html body.fi-body .fi-topbar-start > .fi-topbar-collapse-sidebar-btn-ctn,
+    html body.fi-body .fi-topbar-start > .fi-topbar-open-sidebar-btn,
+    html body.fi-body .fi-topbar-start > .fi-topbar-close-sidebar-btn,
     html body.fi-body .fi-topbar-start > button,
     html body.fi-body .fi-topbar-start > .fi-icon-btn,
-    html body.fi-body .fi-topbar-open-sidebar-btn,
-    html body.fi-body .fi-topbar-close-sidebar-btn,
     html body.fi-body .fi-topbar > nav > button.fi-icon-btn {
         order: 2 !important;
-        margin-left: 0.35rem !important;
+        margin-left: 0.45rem !important;
         flex-shrink: 0 !important;
     }
     html body.fi-body .fi-topbar-start > .ptsp-topbar-title-box,
     html body.fi-body .fi-topbar-title-box {
         order: 3 !important;
+        margin-left: 0.25rem !important;
     }
     html:not(.dark) body.fi-body .fi-topbar,
     html:not(.dark) body.fi-body .fi-topbar > nav {
@@ -494,10 +502,30 @@ PHP;
             display: none !important;
         }
     }
-    /* Sembunyikan teks saat sidebar dalam mode collapsed (desktop) */
-    .fi-sidebar:not(.fi-sidebar-open) .ptsp-brand-text,
+    /* Sembunyikan teks brand & label footer saat sidebar dalam mode collapsed (desktop) */
+    @media (min-width: 1024px) {
+        html body.fi-body:has(.fi-sidebar:not(.fi-sidebar-open)) .ptsp-brand-text,
+        .fi-sidebar:not(.fi-sidebar-open) ~ * .ptsp-brand-text,
+        .fi-sidebar:not(.fi-sidebar-open) .ptsp-brand-text {
+            display: none !important;
+        }
+        html body.fi-body:has(.fi-sidebar:not(.fi-sidebar-open)) .ptsp-brand-wrap {
+            gap: 0 !important;
+        }
+    }
     .fi-sidebar:not(.fi-sidebar-open) .ptsp-sf-label {
         display: none !important;
+    }
+    .fi-sidebar:not(.fi-sidebar-open) .ptsp-sidebar-footer-box {
+        padding: 8px 6px !important;
+        align-items: center !important;
+    }
+    .fi-sidebar:not(.fi-sidebar-open) .ptsp-sf-link,
+    .fi-sidebar:not(.fi-sidebar-open) .ptsp-sf-logout {
+        justify-content: center !important;
+        padding-inline: 0 !important;
+        width: 36px !important;
+        height: 36px !important;
     }
 
     /* =====================================================================
