@@ -149,6 +149,10 @@ echo "\n[2/4] Membuat seluruh file Migrations, Models, Seeders, Controllers, Fil
 removeProjectPath($basePath, 'app/Filament/Resources/PermohonanResource.php');
 removeProjectPath($basePath, 'app/Filament/Resources/PermohonanResource');
 
+// Hapus LayananResource lama jika ada agar digantikan halaman MasterLayanan sesuai template
+removeProjectPath($basePath, 'app/Filament/Resources/LayananResource.php');
+removeProjectPath($basePath, 'app/Filament/Resources/LayananResource');
+
 $files = [];
 
 // ----------------------------------------------------------------------------
@@ -1230,6 +1234,7 @@ namespace App\Providers\Filament;
 
 use App\Filament\Pages\Auth\Login;
 use App\Filament\Pages\LaporanStatistik;
+use App\Filament\Pages\MasterLayanan;
 use App\Filament\Pages\PermohonanMasuk;
 use App\Filament\Pages\RolePermissionManager;
 use App\Filament\Widgets\PermohonanTerbaruWidget;
@@ -1290,6 +1295,7 @@ class AdminPanelProvider extends PanelProvider
             ->pages([
                 Dashboard::class,
                 PermohonanMasuk::class,
+                MasterLayanan::class,
                 LaporanStatistik::class,
                 RolePermissionManager::class,
             ])
@@ -1351,13 +1357,15 @@ class Login extends BaseLogin
 FILE_CONTENT;
 
 $files['resources/views/filament/brand-logo.blade.php'] = <<<'FILE_CONTENT'
+@php
+    $logoUrl = file_exists(public_path('images/logo-kemenag.webp'))
+        ? asset('images/logo-kemenag.webp')
+        : (file_exists(public_path('images/logo-kemenag.png'))
+            ? asset('images/logo-kemenag.png')
+            : asset('images/logo-kemenag.svg'));
+@endphp
 <div style="display:flex;align-items:center;gap:10px;text-align:left;">
-    <div style="width:38px;height:38px;border-radius:12px;background:#047857;color:#fbbf24;display:flex;align-items:center;justify-content:center;flex-shrink:0;box-shadow:0 2px 6px rgba(4,120,87,.25);">
-        <svg style="width:22px;height:22px;" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
-            <path stroke-linecap="round" stroke-linejoin="round" d="M12 3l7 4v5c0 4.5-3 8.2-7 9-4-.8-7-4.5-7-9V7l7-4z" />
-            <path stroke-linecap="round" stroke-linejoin="round" d="M9.5 12.5l1.75 1.75L15 10.5" />
-        </svg>
-    </div>
+    <img src="{{ $logoUrl }}" alt="Logo Kemenag" style="width:36px;height:36px;object-fit:contain;flex-shrink:0;" />
     <div style="line-height:1.2;">
         <div style="font-size:14px;font-weight:800;color:#0f172a;letter-spacing:-0.01em;">Admin PTSP</div>
         <div style="font-size:11px;font-weight:600;color:#047857;">Kemenag Nganjuk</div>
@@ -1432,234 +1440,883 @@ $files['resources/views/filament/sidebar-footer.blade.php'] = <<<'FILE_CONTENT'
 </div>
 FILE_CONTENT;
 
-$files['app/Filament/Resources/LayananResource.php'] = <<<'FILE_CONTENT'
+// MENU 3: MASTER LAYANAN (SESUAI TEMPLATE: FILTER, TOGGLE SWITCH, BULK DELETE, MODAL DETAIL & FORM 3 SECTION)
+$files['app/Filament/Pages/MasterLayanan.php'] = <<<'FILE_CONTENT'
 <?php
 
-namespace App\Filament\Resources;
+namespace App\Filament\Pages;
 
-use App\Filament\Resources\LayananResource\Pages;
 use App\Models\Layanan;
 use BackedEnum;
-use Filament\Actions\BulkActionGroup;
-use Filament\Actions\DeleteAction;
-use Filament\Actions\DeleteBulkAction;
-use Filament\Actions\EditAction;
-use Filament\Forms\Components\Repeater;
-use Filament\Forms\Components\Select;
-use Filament\Forms\Components\Textarea;
-use Filament\Forms\Components\TextInput;
-use Filament\Forms\Components\Toggle;
-use Filament\Resources\Resource;
-use Filament\Schemas\Components\Section;
-use Filament\Schemas\Schema;
-use Filament\Tables\Columns\TextColumn;
-use Filament\Tables\Columns\ToggleColumn;
-use Filament\Tables\Filters\SelectFilter;
-use Filament\Tables\Filters\TernaryFilter;
-use Filament\Tables\Table;
+use Filament\Notifications\Notification;
+use Filament\Pages\Page;
+use Livewire\WithPagination;
+use Throwable;
 use UnitEnum;
 
-class LayananResource extends Resource
+class MasterLayanan extends Page
 {
-    protected static ?string $model = Layanan::class;
+    use WithPagination;
+
     protected static string|BackedEnum|null $navigationIcon = 'heroicon-o-squares-2x2';
     protected static string|UnitEnum|null $navigationGroup = 'PTSP Kemenag Nganjuk';
     protected static ?string $navigationLabel = 'Master Layanan';
-    protected static ?string $modelLabel = 'Layanan';
-    protected static ?string $pluralModelLabel = 'Master Layanan';
+    protected static ?string $title = 'Master Layanan';
     protected static ?int $navigationSort = 2;
 
-    public static function canViewAny(): bool
+    protected string $view = 'filament.pages.master-layanan';
+
+    // Filter, Pencarian & Pagination
+    public string $search = '';
+    public string $kategoriFilter = 'ALL';
+    public string $activeFilter = 'ALL';
+    public int $perPage = 8;
+
+    // Seleksi Hapus Massal
+    public array $selectedIds = [];
+    public bool $selectAll = false;
+
+    // Modal Detail Layanan
+    public bool $showViewModal = false;
+    public ?int $viewRecordId = null;
+
+    // Modal Tambah / Edit Layanan (3 Section + Repeaters)
+    public bool $showFormModal = false;
+    public ?int $editId = null;
+    public string $formKategori = 'SEKJEN';
+    public string $formSla = '3 Hari Kerja';
+    public string $formNama = '';
+    public string $formBiaya = 'Tanpa Biaya / Gratis';
+    public bool $formIsActive = true;
+    public array $formSyarat = [];
+    public array $formDokumen = [];
+    public array $formAlur = [];
+    public string $formError = '';
+
+    // Modal Konfirmasi Hapus (Satuan & Massal)
+    public bool $showDeleteModal = false;
+    public string $deleteMode = 'single';
+    public ?int $deleteTargetId = null;
+    public string $deleteModalTitle = 'Konfirmasi Hapus';
+    public string $deleteModalMessage = '';
+
+    public const DEFAULT_SOP = [
+        'Pemohon mengajukan permohonan & mengunggah dokumen persyaratan via PTSP Online.',
+        'Tim PTSP memeriksa kelengkapan berkas dan meneruskan ke Seksi tujuan.',
+        'Seksi terkait melakukan verifikasi teknis & penyusunan dokumen tindak lanjut.',
+        'Pengesahan pimpinan dan penerbitan dokumen hasil layanan ke pemohon.',
+    ];
+
+    public static function canAccess(): bool
     {
         $user = auth()->user();
-        return $user && ($user->isSuperAdmin() || $user->can('layanan.view'));
-    }
-
-    public static function canCreate(): bool
-    {
-        $user = auth()->user();
-        return $user && ($user->isSuperAdmin() || $user->can('layanan.manage'));
-    }
-
-    public static function canEdit($record): bool
-    {
-        return static::canCreate();
-    }
-
-    public static function canDelete($record): bool
-    {
-        return static::canCreate();
+        return $user && (
+            $user->isSuperAdmin()
+            || $user->can('layanan.view')
+            || $user->can('layanan.manage')
+        );
     }
 
     public static function getNavigationBadge(): ?string
     {
-        return (string) Layanan::where('is_active', true)->count();
+        try {
+            return (string) Layanan::where('is_active', true)->count();
+        } catch (Throwable) {
+            return null;
+        }
     }
 
-    public static function form(Schema $schema): Schema
+    public static function getNavigationBadgeColor(): string|array|null
     {
-        return $schema->components([
-            Section::make('Informasi Utama Layanan')
-                ->columns(2)
-                ->schema([
-                    Select::make('kategori_seksi')
-                        ->label('Kategori Seksi / Penyelenggara')
-                        ->options(Layanan::KATEGORI_OPTIONS)
-                        ->searchable()
-                        ->required(),
-                    TextInput::make('estimasi_sla')
-                        ->label('Estimasi Waktu (SLA)')
-                        ->default('3 Hari Kerja')
-                        ->required(),
-                    TextInput::make('nama')
-                        ->label('Nama Jenis Layanan')
-                        ->required()
-                        ->columnSpanFull(),
-                    TextInput::make('biaya')
-                        ->label('Biaya Layanan')
-                        ->default('Tanpa Biaya / Gratis')
-                        ->required(),
-                    Toggle::make('is_active')
-                        ->label('Aktif di Portal Publik')
-                        ->default(true),
-                ]),
-
-            Section::make('Persyaratan & Dokumen Wajib')
-                ->columns(2)
-                ->schema([
-                    Repeater::make('syarat')
-                        ->label('Daftar Persyaratan')
-                        ->schema([
-                            TextInput::make('uraian')->label('Uraian Syarat')->required(),
-                        ])
-                        ->addActionLabel('+ Tambah Syarat')
-                        ->defaultItems(1),
-
-                    Repeater::make('dokumen_wajib')
-                        ->label('Dokumen Wajib Diunggah')
-                        ->schema([
-                            TextInput::make('nama_dokumen')->label('Nama Dokumen')->required(),
-                            Select::make('format')
-                                ->options(['PDF' => 'PDF Saja', 'PDF/JPG/PNG' => 'PDF / JPG / PNG'])
-                                ->default('PDF/JPG/PNG')
-                                ->required(),
-                        ])
-                        ->addActionLabel('+ Tambah Dokumen')
-                        ->defaultItems(1),
-                ]),
-
-            Section::make('Alur Pelayanan (SOP)')
-                ->schema([
-                    Repeater::make('alur_pelayanan')
-                        ->label('Tahapan SOP')
-                        ->schema([
-                            Textarea::make('tahap')->label('Deskripsi Tahap')->rows(2)->required(),
-                        ])
-                        ->addActionLabel('+ Tambah Tahap')
-                        ->defaultItems(3),
-                ]),
-        ]);
+        return 'success';
     }
 
-    public static function table(Table $table): Table
+    public function canManage(): bool
     {
-        return $table
-            ->columns([
-                TextColumn::make('kategori_seksi')
-                    ->label('Kategori')
-                    ->badge()
-                    ->formatStateUsing(fn (string $state): string => str_replace('_', ' ', $state))
-                    ->sortable()
-                    ->searchable(),
-                TextColumn::make('nama')
-                    ->label('Jenis Layanan')
-                    ->weight('bold')
-                    ->wrap()
-                    ->searchable()
-                    ->sortable(),
-                TextColumn::make('estimasi_sla')->label('SLA')->sortable(),
-                ToggleColumn::make('is_active')
-                    ->label('Aktif')
-                    ->disabled(fn (): bool => ! static::canCreate()),
-            ])
-            ->filters([
-                SelectFilter::make('kategori_seksi')->label('Seksi')->options(Layanan::KATEGORI_OPTIONS),
-                TernaryFilter::make('is_active')->label('Status Aktif'),
-            ])
-            ->recordActions([
-                EditAction::make(),
-                DeleteAction::make(),
-            ])
-            ->toolbarActions([
-                BulkActionGroup::make([
-                    DeleteBulkAction::make(),
-                ]),
-            ]);
+        $user = auth()->user();
+        return (bool) ($user && ($user->isSuperAdmin() || $user->can('layanan.manage')));
     }
 
-    public static function getPages(): array
+    public function updatedSearch(): void
     {
-        return [
-            'index'  => Pages\ListLayanans::route('/'),
-            'create' => Pages\CreateLayanan::route('/create'),
-            'edit'   => Pages\EditLayanan::route('/{record}/edit'),
+        $this->resetPage();
+        $this->selectAll = false;
+    }
+
+    public function updatedKategoriFilter(): void
+    {
+        $this->resetPage();
+        $this->selectAll = false;
+    }
+
+    public function updatedActiveFilter(): void
+    {
+        $this->resetPage();
+        $this->selectAll = false;
+    }
+
+    public function updatedSelectAll(bool $value): void
+    {
+        if ($value) {
+            $this->selectedIds = $this->getFilteredQuery()
+                ->pluck('id')
+                ->map(fn ($id) => (string) $id)
+                ->toArray();
+        } else {
+            $this->selectedIds = [];
+        }
+    }
+
+    public function updatedSelectedIds(): void
+    {
+        $totalFiltered = $this->getFilteredQuery()->count();
+        $this->selectAll = $totalFiltered > 0 && count($this->selectedIds) >= $totalFiltered;
+    }
+
+    protected function getFilteredQuery()
+    {
+        $query = Layanan::query()->orderBy('kategori_seksi')->orderBy('nama');
+
+        if ($this->kategoriFilter !== 'ALL') {
+            $query->where('kategori_seksi', $this->kategoriFilter);
+        }
+
+        if ($this->activeFilter === 'ACTIVE') {
+            $query->where('is_active', true);
+        } elseif ($this->activeFilter === 'INACTIVE') {
+            $query->where('is_active', false);
+        }
+
+        $q = trim($this->search);
+        if ($q !== '') {
+            $query->where(function ($sub) use ($q) {
+                $sub->where('nama', 'like', "%{$q}%")
+                    ->orWhere('estimasi_sla', 'like', "%{$q}%")
+                    ->orWhere('kategori_seksi', 'like', "%{$q}%");
+            });
+        }
+
+        return $query;
+    }
+
+    public function getRecordsProperty()
+    {
+        return $this->getFilteredQuery()->paginate($this->perPage);
+    }
+
+    public function getViewRecordProperty(): ?Layanan
+    {
+        if (! $this->viewRecordId) {
+            return null;
+        }
+
+        return Layanan::find($this->viewRecordId);
+    }
+
+    public function toggleActive(int $id): void
+    {
+        if (! $this->canManage()) {
+            Notification::make()->title('Anda tidak memiliki izin mengubah Master Layanan.')->danger()->send();
+            return;
+        }
+
+        $svc = Layanan::find($id);
+        if (! $svc) {
+            return;
+        }
+
+        $svc->update(['is_active' => ! $svc->is_active]);
+
+        Notification::make()
+            ->title('Layanan "' . $svc->nama . '" ' . ($svc->is_active ? 'diaktifkan.' : 'dinonaktifkan.'))
+            ->success()
+            ->send();
+    }
+
+    public function openViewModal(int $id): void
+    {
+        $this->viewRecordId  = $id;
+        $this->showViewModal = true;
+    }
+
+    public function closeViewModal(): void
+    {
+        $this->showViewModal = false;
+        $this->viewRecordId  = null;
+    }
+
+    public function editFromViewModal(): void
+    {
+        $id = $this->viewRecordId;
+        $this->closeViewModal();
+        if ($id) {
+            $this->openFormModal($id);
+        }
+    }
+
+    public function openFormModal(?int $id = null): void
+    {
+        if (! $this->canManage()) {
+            Notification::make()->title('Anda tidak memiliki izin mengelola Master Layanan.')->danger()->send();
+            return;
+        }
+
+        $this->formError = '';
+
+        if ($id) {
+            $svc = Layanan::find($id);
+            if (! $svc) {
+                return;
+            }
+
+            $this->editId       = $svc->id;
+            $this->formKategori = $svc->kategori_seksi;
+            $this->formSla      = $svc->estimasi_sla ?: '3 Hari Kerja';
+            $this->formNama     = $svc->nama;
+            $this->formBiaya    = $svc->biaya ?: 'Tanpa Biaya / Gratis';
+            $this->formIsActive = (bool) $svc->is_active;
+
+            $rawSyarat = is_array($svc->syarat) ? $svc->syarat : [];
+            $this->formSyarat = array_values(array_map(
+                fn ($x) => ['uraian' => is_string($x) ? $x : (string) ($x['uraian'] ?? '')],
+                $rawSyarat
+            ));
+            if (empty($this->formSyarat)) {
+                $this->formSyarat = [['uraian' => 'Scan KTP Pemohon']];
+            }
+
+            $rawDok = is_array($svc->dokumen_wajib) ? $svc->dokumen_wajib : [];
+            $this->formDokumen = array_values(array_map(
+                fn ($d) => [
+                    'nama_dokumen' => is_string($d) ? $d : (string) ($d['nama_dokumen'] ?? $d['nama'] ?? ''),
+                    'format'       => is_string($d) ? 'PDF/JPG/PNG' : (string) ($d['format'] ?? 'PDF/JPG/PNG'),
+                ],
+                $rawDok
+            ));
+            if (empty($this->formDokumen)) {
+                $this->formDokumen = [['nama_dokumen' => 'Surat Permohonan', 'format' => 'PDF']];
+            }
+
+            $rawAlur = is_array($svc->alur_pelayanan) ? $svc->alur_pelayanan : [];
+            $this->formAlur = array_values(array_map(
+                fn ($a) => ['tahap' => is_string($a) ? $a : (string) ($a['tahap'] ?? '')],
+                $rawAlur
+            ));
+            if (empty($this->formAlur)) {
+                $this->formAlur = array_map(fn ($s) => ['tahap' => $s], self::DEFAULT_SOP);
+            }
+        } else {
+            $this->editId       = null;
+            $this->formKategori = 'SEKJEN';
+            $this->formSla      = '3 Hari Kerja';
+            $this->formNama     = '';
+            $this->formBiaya    = 'Tanpa Biaya / Gratis';
+            $this->formIsActive = true;
+            $this->formSyarat   = [['uraian' => 'Scan KTP Pemohon']];
+            $this->formDokumen  = [['nama_dokumen' => 'Surat Permohonan', 'format' => 'PDF']];
+            $this->formAlur     = array_map(fn ($s) => ['tahap' => $s], self::DEFAULT_SOP);
+        }
+
+        $this->showFormModal = true;
+    }
+
+    public function closeFormModal(): void
+    {
+        $this->showFormModal = false;
+        $this->editId        = null;
+        $this->formError     = '';
+    }
+
+    public function addSyaratRow(): void
+    {
+        $this->formSyarat[] = ['uraian' => ''];
+    }
+
+    public function removeSyaratRow(int $idx): void
+    {
+        if (count($this->formSyarat) <= 1) {
+            return;
+        }
+        unset($this->formSyarat[$idx]);
+        $this->formSyarat = array_values($this->formSyarat);
+    }
+
+    public function addDokumenRow(): void
+    {
+        $this->formDokumen[] = ['nama_dokumen' => '', 'format' => 'PDF/JPG/PNG'];
+    }
+
+    public function removeDokumenRow(int $idx): void
+    {
+        if (count($this->formDokumen) <= 1) {
+            return;
+        }
+        unset($this->formDokumen[$idx]);
+        $this->formDokumen = array_values($this->formDokumen);
+    }
+
+    public function addAlurRow(): void
+    {
+        $this->formAlur[] = ['tahap' => ''];
+    }
+
+    public function removeAlurRow(int $idx): void
+    {
+        if (count($this->formAlur) <= 1) {
+            return;
+        }
+        unset($this->formAlur[$idx]);
+        $this->formAlur = array_values($this->formAlur);
+    }
+
+    public function moveAlurRow(int $idx, int $dir): void
+    {
+        $target = $idx + $dir;
+        if (! isset($this->formAlur[$idx]) || ! isset($this->formAlur[$target])) {
+            return;
+        }
+
+        $temp = $this->formAlur[$idx];
+        $this->formAlur[$idx] = $this->formAlur[$target];
+        $this->formAlur[$target] = $temp;
+        $this->formAlur = array_values($this->formAlur);
+    }
+
+    public function saveForm(): void
+    {
+        if (! $this->canManage()) {
+            return;
+        }
+
+        $this->formError = '';
+
+        $nama  = trim($this->formNama);
+        $sla   = trim($this->formSla);
+        $biaya = trim($this->formBiaya);
+
+        if ($nama === '' || $sla === '' || $biaya === '') {
+            $this->formError = 'Nama Jenis Layanan, Estimasi SLA, dan Biaya Layanan wajib diisi.';
+            return;
+        }
+
+        $syarat = array_values(array_filter(
+            array_map(fn ($r) => ['uraian' => trim((string) ($r['uraian'] ?? ''))], $this->formSyarat),
+            fn ($r) => $r['uraian'] !== ''
+        ));
+        if (empty($syarat)) {
+            $syarat = [['uraian' => 'Sesuai ketentuan layanan yang berlaku']];
+        }
+
+        $dokumen = array_values(array_filter(
+            array_map(fn ($r) => [
+                'nama_dokumen' => trim((string) ($r['nama_dokumen'] ?? '')),
+                'format'       => in_array(($r['format'] ?? ''), ['PDF', 'PDF/JPG/PNG'], true) ? $r['format'] : 'PDF/JPG/PNG',
+            ], $this->formDokumen),
+            fn ($r) => $r['nama_dokumen'] !== ''
+        ));
+        if (empty($dokumen)) {
+            $dokumen = [['nama_dokumen' => 'Berkas Persyaratan', 'format' => 'PDF']];
+        }
+
+        $alur = array_values(array_filter(
+            array_map(fn ($r) => ['tahap' => trim((string) ($r['tahap'] ?? ''))], $this->formAlur),
+            fn ($r) => $r['tahap'] !== ''
+        ));
+        if (empty($alur)) {
+            $alur = array_map(fn ($s) => ['tahap' => $s], self::DEFAULT_SOP);
+        }
+
+        $payload = [
+            'kategori_seksi' => $this->formKategori,
+            'nama'           => $nama,
+            'estimasi_sla'   => $sla,
+            'biaya'          => $biaya,
+            'is_active'      => $this->formIsActive,
+            'syarat'         => $syarat,
+            'dokumen_wajib'  => $dokumen,
+            'alur_pelayanan' => $alur,
         ];
+
+        if ($this->editId) {
+            $svc = Layanan::find($this->editId);
+            if ($svc) {
+                $svc->update($payload);
+            }
+            $msg = 'Master layanan berhasil diperbarui.';
+        } else {
+            Layanan::create($payload);
+            $msg = 'Layanan baru berhasil ditambahkan.';
+        }
+
+        $this->closeFormModal();
+        Notification::make()->title($msg)->success()->send();
     }
-}
-FILE_CONTENT;
 
-$files['app/Filament/Resources/LayananResource/Pages/ListLayanans.php'] = <<<'FILE_CONTENT'
-<?php
-
-namespace App\Filament\Resources\LayananResource\Pages;
-
-use App\Filament\Resources\LayananResource;
-use Filament\Actions\CreateAction;
-use Filament\Resources\Pages\ListRecords;
-
-class ListLayanans extends ListRecords
-{
-    protected static string $resource = LayananResource::class;
-
-    protected function getHeaderActions(): array
+    public function confirmDeleteSingle(int $id): void
     {
-        return [CreateAction::make()];
+        if (! $this->canManage()) {
+            return;
+        }
+
+        $svc = Layanan::find($id);
+        if (! $svc) {
+            return;
+        }
+
+        $this->deleteMode         = 'single';
+        $this->deleteTargetId     = $svc->id;
+        $this->deleteModalTitle   = 'Hapus Master Layanan';
+        $this->deleteModalMessage = 'Yakin ingin menghapus layanan "' . $svc->nama . '"? Data permohonan terkait layanan ini juga akan terpengaruh.';
+        $this->showDeleteModal    = true;
     }
-}
-FILE_CONTENT;
 
-$files['app/Filament/Resources/LayananResource/Pages/CreateLayanan.php'] = <<<'FILE_CONTENT'
-<?php
-
-namespace App\Filament\Resources\LayananResource\Pages;
-
-use App\Filament\Resources\LayananResource;
-use Filament\Resources\Pages\CreateRecord;
-
-class CreateLayanan extends CreateRecord
-{
-    protected static string $resource = LayananResource::class;
-}
-FILE_CONTENT;
-
-$files['app/Filament/Resources/LayananResource/Pages/EditLayanan.php'] = <<<'FILE_CONTENT'
-<?php
-
-namespace App\Filament\Resources\LayananResource\Pages;
-
-use App\Filament\Resources\LayananResource;
-use Filament\Actions\DeleteAction;
-use Filament\Resources\Pages\EditRecord;
-
-class EditLayanan extends EditRecord
-{
-    protected static string $resource = LayananResource::class;
-
-    protected function getHeaderActions(): array
+    public function confirmDeleteBulk(): void
     {
-        return [DeleteAction::make()];
+        if (! $this->canManage() || empty($this->selectedIds)) {
+            return;
+        }
+
+        $count = count($this->selectedIds);
+        $this->deleteMode         = 'bulk';
+        $this->deleteTargetId     = null;
+        $this->deleteModalTitle   = 'Hapus Layanan Terpilih';
+        $this->deleteModalMessage = "Hapus {$count} layanan yang dipilih dari Master Layanan?";
+        $this->showDeleteModal    = true;
+    }
+
+    public function cancelDelete(): void
+    {
+        $this->showDeleteModal = false;
+        $this->deleteTargetId  = null;
+    }
+
+    public function executeDelete(): void
+    {
+        if (! $this->canManage()) {
+            return;
+        }
+
+        if ($this->deleteMode === 'bulk') {
+            $ids = array_map('intval', $this->selectedIds);
+            $count = Layanan::whereIn('id', $ids)->delete();
+            $this->selectedIds = [];
+            $this->selectAll   = false;
+            Notification::make()->title("{$count} layanan berhasil dihapus.")->success()->send();
+        } elseif ($this->deleteTargetId) {
+            $svc = Layanan::find($this->deleteTargetId);
+            if ($svc) {
+                $svc->delete();
+                $this->selectedIds = array_values(array_filter(
+                    $this->selectedIds,
+                    fn ($x) => (int) $x !== $this->deleteTargetId
+                ));
+                Notification::make()->title('Layanan berhasil dihapus.')->success()->send();
+            }
+        }
+
+        $this->cancelDelete();
     }
 }
+FILE_CONTENT;
+
+$files['resources/views/filament/pages/master-layanan.blade.php'] = <<<'FILE_CONTENT'
+<x-filament-panels::page>
+    @php
+        $records = $this->records;
+        $viewRecord = $this->viewRecord;
+        $canManage = $this->canManage();
+
+        $seksiColors = [
+            'SEKJEN'          => 'background:#f1f5f9;color:#334155;border-color:#e2e8f0;',
+            'BIMAS_ISLAM'     => 'background:#d1fae5;color:#065f46;border-color:#a7f3d0;',
+            'PENDMA'          => 'background:#e0f2fe;color:#075985;border-color:#bae6fd;',
+            'PAIS'            => 'background:#fef3c7;color:#92400e;border-color:#fde68a;',
+            'PD_PONTREN'      => 'background:#ede9fe;color:#5b21b6;border-color:#ddd6fe;',
+            'LAYANAN_KRISTEN' => 'background:#ffe4e6;color:#9f1239;border-color:#fecdd3;',
+            'LAYANAN_KATOLIK' => 'background:#fce7f3;color:#9d174d;border-color:#fbcfe8;',
+        ];
+    @endphp
+
+    <style>
+        .ml-wrap { display:flex; flex-direction:column; gap:18px; font-family:'Inter',system-ui,sans-serif; }
+        .ml-top { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; }
+        .ml-card { background:#ffffff; border:1px solid #e2e8f0; border-radius:18px; overflow:hidden; box-shadow:0 1px 3px rgba(15,23,42,.04); }
+        .ml-toolbar { padding:16px; border-bottom:1px solid #e2e8f0; display:flex; flex-wrap:wrap; gap:10px; align-items:center; justify-content:space-between; }
+        .ml-input, .ml-select { padding:8px 12px; border:1px solid #cbd5e1; border-radius:12px; font-size:12px; background:#fff; color:#0f172a; outline:none; }
+        .ml-input:focus, .ml-select:focus { border-color:#059669; box-shadow:0 0 0 2px rgba(5,150,105,.18); }
+        .ml-table-wrap { width:100%; overflow-x:auto; }
+        .ml-table { width:100%; border-collapse:collapse; text-align:left; font-size:12px; }
+        .ml-table thead { background:#f8fafc; border-bottom:1px solid #e2e8f0; }
+        .ml-table th { padding:12px 14px; font-size:10px; font-weight:800; color:#64748b; text-transform:uppercase; letter-spacing:.04em; white-space:nowrap; }
+        .ml-table td { padding:13px 14px; border-bottom:1px solid #f1f5f9; vertical-align:middle; }
+        .ml-table tr:hover td { background:#f8fafc; }
+        .ml-badge { display:inline-block; padding:3px 9px; border-radius:8px; border:1px solid transparent; font-size:10px; font-weight:800; line-height:1.4; }
+        .ml-btn { display:inline-flex; align-items:center; justify-content:center; gap:6px; padding:7px 12px; border-radius:10px; font-size:11px; font-weight:700; border:1px solid transparent; cursor:pointer; text-decoration:none; transition:all .15s; }
+        .ml-btn-emerald { background:#047857; color:#fff; }
+        .ml-btn-emerald:hover { background:#065f46; }
+        .ml-btn-emerald-soft { background:#ecfdf5; color:#065f46; border-color:#a7f3d0; }
+        .ml-btn-emerald-soft:hover { background:#d1fae5; }
+        .ml-btn-slate-soft { background:#f1f5f9; color:#334155; }
+        .ml-btn-slate-soft:hover { background:#e2e8f0; }
+        .ml-btn-rose { background:#e11d48; color:#fff; }
+        .ml-btn-rose:hover { background:#be123c; }
+        .ml-btn-rose-soft { background:#fff1f2; color:#be123c; border-color:#fecdd3; }
+        .ml-btn-rose-soft:hover { background:#ffe4e6; }
+        .ml-btn-outline { background:#fff; color:#334155; border-color:#cbd5e1; }
+        .ml-btn-outline:hover { background:#f8fafc; }
+        .ml-switch { position:relative; width:40px; height:22px; border-radius:999px; border:none; padding:2px; cursor:pointer; transition:background .15s; display:inline-flex; align-items:center; }
+        .ml-switch-knob { width:18px; height:18px; border-radius:999px; background:#fff; box-shadow:0 1px 3px rgba(0,0,0,.22); transition:transform .15s; }
+        .ml-footer { padding:12px 16px; background:#f8fafc; border-top:1px solid #e2e8f0; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; font-size:12px; }
+        .ml-modal-backdrop { position:fixed; inset:0; z-index:60; background:rgba(15,23,42,.62); backdrop-filter:blur(2px); display:flex; align-items:center; justify-content:center; padding:16px; overflow-y:auto; }
+        .ml-modal { background:#fff; border-radius:24px; width:100%; max-width:780px; max-height:90vh; overflow-y:auto; border:1px solid #e2e8f0; box-shadow:0 24px 50px rgba(15,23,42,.28); padding:22px 24px; }
+        .ml-section { padding:16px; border-radius:16px; background:#f8fafc; border:1px solid #e2e8f0; display:flex; flex-direction:column; gap:12px; }
+        .ml-grid-2 { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:12px; }
+        @media (max-width:680px) { .ml-grid-2 { grid-template-columns:1fr; } }
+    </style>
+
+    <div class="ml-wrap">
+        {{-- Header Atas + Tombol Aksi Utama (Identik Template) --}}
+        <div class="ml-top">
+            <div>
+                <h2 style="margin:0;font-size:16px;font-weight:800;color:#0f172a;">Master Layanan (Skema Filament v5)</h2>
+                <p style="margin:3px 0 0 0;font-size:12px;color:#64748b;">Perubahan status aktif/nonaktif atau tambah layanan langsung tersinkronisasi ke portal publik.</p>
+            </div>
+            @if ($canManage)
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                    @if (count($selectedIds) > 0)
+                        <button type="button" wire:click="confirmDeleteBulk" class="ml-btn ml-btn-rose" style="padding:9px 14px;">
+                            Hapus Terpilih ({{ count($selectedIds) }})
+                        </button>
+                    @endif
+                    <button type="button" wire:click="openFormModal()" class="ml-btn ml-btn-emerald" style="padding:9px 16px;font-size:12px;">
+                        + Tambah Layanan Baru
+                    </button>
+                </div>
+            @endif
+        </div>
+
+        {{-- Kartu Toolbar + Tabel Master Layanan --}}
+        <div class="ml-card">
+            <div class="ml-toolbar">
+                <div style="flex:1;min-width:220px;max-width:360px;">
+                    <input
+                        type="text"
+                        wire:model.live.debounce.300ms="search"
+                        placeholder="Cari nama layanan atau SLA..."
+                        class="ml-input"
+                        style="width:100%;"
+                    />
+                </div>
+                <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
+                    <select wire:model.live="kategoriFilter" class="ml-select" style="font-weight:600;">
+                        <option value="ALL">Semua Kategori</option>
+                        @foreach (\App\Models\Layanan::KATEGORI_OPTIONS as $kode => $lbl)
+                            <option value="{{ $kode }}">{{ str_replace('_', ' ', $kode) }}</option>
+                        @endforeach
+                    </select>
+                    <select wire:model.live="activeFilter" class="ml-select" style="font-weight:600;">
+                        <option value="ALL">Semua Publikasi</option>
+                        <option value="ACTIVE">Hanya Aktif</option>
+                        <option value="INACTIVE">Nonaktif</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="ml-table-wrap">
+                <table class="ml-table">
+                    <thead>
+                        <tr>
+                            @if ($canManage)
+                                <th style="width:40px;">
+                                    <input type="checkbox" wire:model.live="selectAll" style="accent-color:#047857;cursor:pointer;" />
+                                </th>
+                            @endif
+                            <th>Kategori</th>
+                            <th>Nama Layanan</th>
+                            <th>SLA</th>
+                            <th>Berkas / Alur</th>
+                            <th>Aktif</th>
+                            <th style="text-align:right;">Aksi</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @forelse ($records as $svc)
+                            @php
+                                $katKey = $svc->kategori_seksi;
+                                $katLabel = str_replace('_', ' ', $katKey);
+                                $katStyle = $seksiColors[$katKey] ?? $seksiColors['SEKJEN'];
+                                $dokCount = is_array($svc->dokumen_wajib) ? count($svc->dokumen_wajib) : 0;
+                                $alurCount = is_array($svc->alur_pelayanan) ? count($svc->alur_pelayanan) : 0;
+                            @endphp
+                            <tr wire:key="ml-row-{{ $svc->id }}">
+                                @if ($canManage)
+                                    <td>
+                                        <input type="checkbox" wire:model.live="selectedIds" value="{{ $svc->id }}" style="accent-color:#047857;cursor:pointer;" />
+                                    </td>
+                                @endif
+                                <td style="white-space:nowrap;">
+                                    <span class="ml-badge" style="{{ $katStyle }}">{{ $katLabel }}</span>
+                                </td>
+                                <td style="font-weight:700;color:#0f172a;">
+                                    {{ $svc->nama }}
+                                </td>
+                                <td style="color:#475569;white-space:nowrap;">
+                                    {{ $svc->estimasi_sla }}
+                                </td>
+                                <td style="color:#64748b;font-size:11px;white-space:nowrap;">
+                                    {{ $dokCount }} berkas &bull; {{ $alurCount }} alur
+                                </td>
+                                <td>
+                                    @if ($canManage)
+                                        <button
+                                            type="button"
+                                            wire:click="toggleActive({{ $svc->id }})"
+                                            class="ml-switch"
+                                            style="background:{{ $svc->is_active ? '#059669' : '#cbd5e1' }};"
+                                            title="Toggle Aktif di Portal Publik"
+                                        >
+                                            <span class="ml-switch-knob" style="transform:translateX({{ $svc->is_active ? '18px' : '0px' }});"></span>
+                                        </button>
+                                    @else
+                                        <span class="ml-badge" style="{{ $svc->is_active ? 'background:#d1fae5;color:#065f46;border-color:#a7f3d0;' : 'background:#f1f5f9;color:#64748b;border-color:#e2e8f0;' }}">
+                                            {{ $svc->is_active ? 'Aktif' : 'Nonaktif' }}
+                                        </span>
+                                    @endif
+                                </td>
+                                <td style="text-align:right;white-space:nowrap;">
+                                    <div style="display:inline-flex;gap:5px;align-items:center;">
+                                        <button type="button" wire:click="openViewModal({{ $svc->id }})" class="ml-btn ml-btn-slate-soft">Detail</button>
+                                        @if ($canManage)
+                                            <button type="button" wire:click="openFormModal({{ $svc->id }})" class="ml-btn ml-btn-emerald-soft">Edit</button>
+                                            <button type="button" wire:click="confirmDeleteSingle({{ $svc->id }})" class="ml-btn ml-btn-rose-soft">Hapus</button>
+                                        @endif
+                                    </div>
+                                </td>
+                            </tr>
+                        @empty
+                            <tr>
+                                <td colspan="{{ $canManage ? 7 : 6 }}" style="text-align:center;padding:36px 16px;color:#64748b;">
+                                    Tidak ada data layanan yang cocok.
+                                </td>
+                            </tr>
+                        @endforelse
+                    </tbody>
+                </table>
+            </div>
+
+            {{-- Footer Pagination --}}
+            <div class="ml-footer">
+                <span style="color:#475569;font-weight:600;">
+                    Menampilkan {{ $records->firstItem() ?? 0 }}–{{ $records->lastItem() ?? 0 }} dari {{ $records->total() }} layanan
+                </span>
+                <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
+                    @for ($p = 1; $p <= max(1, $records->lastPage()); $p++)
+                        <button
+                            type="button"
+                            wire:click="gotoPage({{ $p }})"
+                            class="ml-btn {{ $p === $records->currentPage() ? 'ml-btn-emerald' : 'ml-btn-outline' }}"
+                            style="min-width:30px;padding:5px 8px;"
+                        >
+                            {{ $p }}
+                        </button>
+                    @endfor
+                </div>
+            </div>
+        </div>
+    </div>
+
+    {{-- ==================== MODAL DETAIL MASTER LAYANAN ==================== --}}
+    @if ($showViewModal && $viewRecord)
+        @php
+            $vKatStyle = $seksiColors[$viewRecord->kategori_seksi] ?? $seksiColors['SEKJEN'];
+            $vSyarat = is_array($viewRecord->syarat) ? $viewRecord->syarat : [];
+            $vDokumen = is_array($viewRecord->dokumen_wajib) ? $viewRecord->dokumen_wajib : [];
+            $vAlur = is_array($viewRecord->alur_pelayanan) ? $viewRecord->alur_pelayanan : [];
+        @endphp
+        <div class="ml-modal-backdrop" wire:key="ml-view-{{ $viewRecord->id }}">
+            <div class="ml-modal" style="max-width:580px;display:flex;flex-direction:column;gap:16px;">
+                <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:12px;padding-bottom:12px;border-bottom:1px solid #f1f5f9;">
+                    <div>
+                        <span class="ml-badge" style="{{ $vKatStyle }}">{{ str_replace('_', ' ', $viewRecord->kategori_seksi) }}</span>
+                        <h3 style="margin:6px 0 0 0;font-size:16px;font-weight:800;color:#0f172a;">{{ $viewRecord->nama }}</h3>
+                        <p style="margin:4px 0 0 0;font-size:12px;color:#64748b;">
+                            SLA: {{ $viewRecord->estimasi_sla }} &bull; Biaya: {{ $viewRecord->biaya }} &bull; Status: <strong>{{ $viewRecord->is_active ? 'Aktif' : 'Nonaktif' }}</strong>
+                        </p>
+                    </div>
+                    <button type="button" wire:click="closeViewModal" class="ml-btn ml-btn-outline" style="padding:5px 9px;">✕</button>
+                </div>
+
+                <div style="display:flex;flex-direction:column;gap:12px;font-size:12px;">
+                    <div>
+                        <strong style="display:block;color:#1e293b;margin-bottom:4px;">Persyaratan:</strong>
+                        <ul style="margin:0;padding-left:18px;color:#475569;display:flex;flex-direction:column;gap:3px;">
+                            @forelse ($vSyarat as $s)
+                                <li>{{ is_string($s) ? $s : ($s['uraian'] ?? '-') }}</li>
+                            @empty
+                                <li>-</li>
+                            @endforelse
+                        </ul>
+                    </div>
+                    <div>
+                        <strong style="display:block;color:#1e293b;margin-bottom:4px;">Dokumen Wajib:</strong>
+                        <ul style="margin:0;padding-left:18px;color:#475569;display:flex;flex-direction:column;gap:3px;">
+                            @forelse ($vDokumen as $d)
+                                <li>
+                                    {{ is_string($d) ? $d : ($d['nama_dokumen'] ?? $d['nama'] ?? '-') }}
+                                    <span style="color:#64748b;">({{ is_string($d) ? 'PDF/JPG/PNG' : ($d['format'] ?? 'PDF/JPG/PNG') }})</span>
+                                </li>
+                            @empty
+                                <li>-</li>
+                            @endforelse
+                        </ul>
+                    </div>
+                    <div>
+                        <strong style="display:block;color:#1e293b;margin-bottom:4px;">Alur Pelayanan (SOP):</strong>
+                        <ol style="margin:0;padding-left:18px;color:#475569;display:flex;flex-direction:column;gap:3px;">
+                            @forelse ($vAlur as $a)
+                                <li>{{ is_string($a) ? $a : ($a['tahap'] ?? '-') }}</li>
+                            @empty
+                                <li>-</li>
+                            @endforelse
+                        </ol>
+                    </div>
+                </div>
+
+                <div style="display:flex;justify-content:flex-end;gap:8px;padding-top:12px;border-top:1px solid #f1f5f9;">
+                    <button type="button" wire:click="closeViewModal" class="ml-btn ml-btn-outline">Tutup</button>
+                    @if ($canManage)
+                        <button type="button" wire:click="editFromViewModal" class="ml-btn ml-btn-emerald">Edit Layanan</button>
+                    @endif
+                </div>
+            </div>
+        </div>
+    @endif
+
+    {{-- ==================== MODAL CREATE / EDIT MASTER LAYANAN (3 SECTION) ==================== --}}
+    @if ($showFormModal && $canManage)
+        <div class="ml-modal-backdrop" wire:key="ml-form-{{ $editId ?? 'new' }}">
+            <div class="ml-modal" style="display:flex;flex-direction:column;gap:16px;">
+                <div style="display:flex;align-items:center;justify-content:space-between;padding-bottom:12px;border-bottom:1px solid #f1f5f9;">
+                    <h3 style="margin:0;font-size:16px;font-weight:800;color:#0f172a;">
+                        {{ $editId ? 'Edit Master Layanan' : 'Tambah Master Layanan Baru' }}
+                    </h3>
+                    <button type="button" wire:click="closeFormModal" class="ml-btn ml-btn-outline" style="padding:5px 9px;">✕</button>
+                </div>
+
+                {{-- Section 1: Informasi Utama --}}
+                <div class="ml-section">
+                    <span style="font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.05em;color:#065f46;">Section 1 — Informasi Utama</span>
+                    <div class="ml-grid-2">
+                        <div>
+                            <label style="display:block;font-size:11px;font-weight:700;color:#334155;margin-bottom:4px;">Kategori Seksi *</label>
+                            <select wire:model="formKategori" class="ml-select" style="width:100%;font-weight:600;">
+                                @foreach (\App\Models\Layanan::KATEGORI_OPTIONS as $kode => $lbl)
+                                    <option value="{{ $kode }}">{{ $lbl }}</option>
+                                @endforeach
+                            </select>
+                        </div>
+                        <div>
+                            <label style="display:block;font-size:11px;font-weight:700;color:#334155;margin-bottom:4px;">Estimasi SLA *</label>
+                            <input type="text" wire:model="formSla" placeholder="Contoh: 3 Hari Kerja" class="ml-input" style="width:100%;" />
+                        </div>
+                        <div style="grid-column:1 / -1;">
+                            <label style="display:block;font-size:11px;font-weight:700;color:#334155;margin-bottom:4px;">Nama Jenis Layanan *</label>
+                            <input type="text" wire:model="formNama" placeholder="Contoh: Legalisir Ijazah Madrasah (MI/MTs/MA)" class="ml-input" style="width:100%;" />
+                        </div>
+                        <div>
+                            <label style="display:block;font-size:11px;font-weight:700;color:#334155;margin-bottom:4px;">Biaya Layanan *</label>
+                            <input type="text" wire:model="formBiaya" placeholder="Tanpa Biaya / Gratis" class="ml-input" style="width:100%;" />
+                        </div>
+                        <div style="display:flex;align-items:center;gap:8px;padding-top:18px;">
+                            <input id="mlFormActive" type="checkbox" wire:model="formIsActive" style="accent-color:#047857;width:15px;height:15px;cursor:pointer;" />
+                            <label for="mlFormActive" style="font-size:12px;font-weight:700;color:#334155;cursor:pointer;">Tampilkan Aktif di Portal Publik</label>
+                        </div>
+                    </div>
+                </div>
+
+                {{-- Section 2: Persyaratan & Dokumen Wajib --}}
+                <div class="ml-section">
+                    <span style="font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.05em;color:#065f46;">Section 2 — Persyaratan &amp; Dokumen Wajib</span>
+                    <div class="ml-grid-2">
+                        <div style="display:flex;flex-direction:column;gap:8px;">
+                            <div style="display:flex;justify-content:space-between;align-items:center;">
+                                <strong style="font-size:12px;color:#334155;">Daftar Persyaratan</strong>
+                                <button type="button" wire:click="addSyaratRow" style="background:none;border:none;color:#047857;font-size:11px;font-weight:700;cursor:pointer;">+ Tambah</button>
+                            </div>
+                            @foreach ($formSyarat as $idx => $row)
+                                <div wire:key="ml-syarat-{{ $idx }}" style="display:flex;gap:6px;align-items:center;">
+                                    <input type="text" wire:model="formSyarat.{{ $idx }}.uraian" placeholder="Uraian persyaratan..." class="ml-input" style="flex:1;padding:7px 10px;" />
+                                    <button type="button" wire:click="removeSyaratRow({{ $idx }})" class="ml-btn ml-btn-rose-soft" style="padding:6px 9px;">✕</button>
+                                </div>
+                            @endforeach
+                        </div>
+
+                        <div style="display:flex;flex-direction:column;gap:8px;">
+                            <div style="display:flex;justify-content:space-between;align-items:center;">
+                                <strong style="font-size:12px;color:#334155;">Dokumen Wajib Diunggah</strong>
+                                <button type="button" wire:click="addDokumenRow" style="background:none;border:none;color:#047857;font-size:11px;font-weight:700;cursor:pointer;">+ Tambah</button>
+                            </div>
+                            @foreach ($formDokumen as $idx => $row)
+                                <div wire:key="ml-dok-{{ $idx }}" style="display:flex;gap:6px;align-items:center;">
+                                    <input type="text" wire:model="formDokumen.{{ $idx }}.nama_dokumen" placeholder="Nama berkas wajib..." class="ml-input" style="flex:1;padding:7px 10px;" />
+                                    <select wire:model="formDokumen.{{ $idx }}.format" class="ml-select" style="padding:7px 8px;font-weight:600;">
+                                        <option value="PDF/JPG/PNG">PDF/JPG/PNG</option>
+                                        <option value="PDF">PDF Saja</option>
+                                    </select>
+                                    <button type="button" wire:click="removeDokumenRow({{ $idx }})" class="ml-btn ml-btn-rose-soft" style="padding:6px 9px;">✕</button>
+                                </div>
+                            @endforeach
+                        </div>
+                    </div>
+                </div>
+
+                {{-- Section 3: Alur Pelayanan SOP --}}
+                <div class="ml-section">
+                    <div style="display:flex;justify-content:space-between;align-items:center;">
+                        <span style="font-size:11px;font-weight:800;text-transform:uppercase;letter-spacing:.05em;color:#065f46;">Section 3 — Alur Pelayanan (SOP)</span>
+                        <button type="button" wire:click="addAlurRow" style="background:none;border:none;color:#047857;font-size:11px;font-weight:700;cursor:pointer;">+ Tambah Tahapan</button>
+                    </div>
+                    <div style="display:flex;flex-direction:column;gap:7px;">
+                        @foreach ($formAlur as $idx => $row)
+                            <div wire:key="ml-alur-{{ $idx }}" style="display:flex;gap:6px;align-items:center;">
+                                <input type="text" wire:model="formAlur.{{ $idx }}.tahap" placeholder="Deskripsi tahapan SOP..." class="ml-input" style="flex:1;padding:7px 10px;" />
+                                <button type="button" wire:click="moveAlurRow({{ $idx }}, -1)" class="ml-btn ml-btn-outline" style="padding:6px 8px;" title="Naik">↑</button>
+                                <button type="button" wire:click="moveAlurRow({{ $idx }}, 1)" class="ml-btn ml-btn-outline" style="padding:6px 8px;" title="Turun">↓</button>
+                                <button type="button" wire:click="removeAlurRow({{ $idx }})" class="ml-btn ml-btn-rose-soft" style="padding:6px 9px;">✕</button>
+                            </div>
+                        @endforeach
+                    </div>
+                </div>
+
+                @if ($formError !== '')
+                    <div style="padding:10px 12px;border-radius:10px;background:#ffe4e6;border:1px solid #fda4af;font-size:11px;font-weight:700;color:#9f1239;">
+                        {{ $formError }}
+                    </div>
+                @endif
+
+                <div style="display:flex;justify-content:flex-end;gap:8px;padding-top:4px;">
+                    <button type="button" wire:click="closeFormModal" class="ml-btn ml-btn-outline">Batal</button>
+                    <button type="button" wire:click="saveForm" class="ml-btn ml-btn-emerald" style="padding:9px 18px;">Simpan Layanan</button>
+                </div>
+            </div>
+        </div>
+    @endif
+
+    {{-- ==================== MODAL KONFIRMASI HAPUS ==================== --}}
+    @if ($showDeleteModal)
+        <div class="ml-modal-backdrop" style="z-index:75;">
+            <div class="ml-modal" style="max-width:380px;text-align:center;">
+                <div style="width:46px;height:46px;border-radius:14px;background:#ffe4e6;color:#e11d48;font-size:20px;font-weight:800;display:flex;align-items:center;justify-content:center;margin:0 auto 12px auto;">!</div>
+                <h3 style="margin:0;font-size:16px;font-weight:800;color:#0f172a;">{{ $deleteModalTitle }}</h3>
+                <p style="margin:6px 0 18px 0;font-size:12px;color:#64748b;">{{ $deleteModalMessage }}</p>
+                <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                    <button type="button" wire:click="cancelDelete" class="ml-btn ml-btn-outline" style="padding:10px;">Batal</button>
+                    <button type="button" wire:click="executeDelete" class="ml-btn ml-btn-rose" style="padding:10px;">Ya, Hapus</button>
+                </div>
+            </div>
+        </div>
+    @endif
+</x-filament-panels::page>
 FILE_CONTENT;
 
 // MENU 2: PERMOHONAN MASUK (SESUAI TEMPLATE: 5 KPI, INLINE STATUS, MODAL DETAIL + PREVIEW + WA)
@@ -3484,11 +4141,19 @@ $files['resources/views/layouts/ptsp.blade.php'] = <<<'FILE_CONTENT'
 FILE_CONTENT;
 
 $files['resources/views/layouts/partials/head.blade.php'] = <<<'FILE_CONTENT'
+@php
+    $faviconUrl = file_exists(public_path('images/logo-kemenag.webp'))
+        ? asset('images/logo-kemenag.webp')
+        : (file_exists(public_path('images/logo-kemenag.png'))
+            ? asset('images/logo-kemenag.png')
+            : asset('images/logo-kemenag.svg'));
+@endphp
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="csrf-token" content="{{ csrf_token() }}" />
     <meta name="description" content="@yield('meta_description', 'Portal Pelayanan Terpadu Satu Pintu (PTSP) Kantor Kementerian Agama Kabupaten Nganjuk.')" />
+    <link rel="icon" href="{{ $faviconUrl }}" />
     <title>@yield('title', 'PTSP Kemenag Kabupaten Nganjuk — Pelayanan Terpadu Satu Pintu')</title>
 
     <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -3552,16 +4217,18 @@ $files['resources/views/layouts/partials/head.blade.php'] = <<<'FILE_CONTENT'
 FILE_CONTENT;
 
 $files['resources/views/layouts/partials/header.blade.php'] = <<<'FILE_CONTENT'
+@php
+    $logoUrl = file_exists(public_path('images/logo-kemenag.webp'))
+        ? asset('images/logo-kemenag.webp')
+        : (file_exists(public_path('images/logo-kemenag.png'))
+            ? asset('images/logo-kemenag.png')
+            : asset('images/logo-kemenag.svg'));
+@endphp
 <header id="mainHeader" class="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/90">
     <div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
         <div class="flex items-center justify-between h-16 sm:h-20 gap-3">
             <a href="{{ route('ptsp.beranda') }}" class="flex items-center gap-3 text-left focus:outline-none group shrink-0">
-                <div class="w-10 h-10 rounded-xl bg-emerald-700 text-white flex items-center justify-center shadow-sm group-hover:bg-emerald-800 transition">
-                    <svg class="w-6 h-6 text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 3l7 4v5c0 4.5-3 8.2-7 9-4-.8-7-4.5-7-9V7l7-4z" />
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M9.5 12.5l1.75 1.75L15 10.5" />
-                    </svg>
-                </div>
+                <img src="{{ $logoUrl }}" alt="Logo Kemenag Kabupaten Nganjuk" class="w-10 h-10 sm:w-11 sm:h-11 object-contain shrink-0 transition-transform group-hover:scale-105" />
                 <div class="leading-tight">
                     <span class="block text-sm sm:text-base font-extrabold tracking-tight text-slate-900">PTSP KEMENAG</span>
                     <span class="block text-[11px] sm:text-xs font-medium text-emerald-700">Kabupaten Nganjuk</span>
@@ -3630,11 +4297,22 @@ $files['resources/views/layouts/partials/navbar.blade.php'] = <<<'FILE_CONTENT'
 FILE_CONTENT;
 
 $files['resources/views/layouts/partials/footer.blade.php'] = <<<'FILE_CONTENT'
+@php
+    $logoUrl = file_exists(public_path('images/logo-kemenag.webp'))
+        ? asset('images/logo-kemenag.webp')
+        : (file_exists(public_path('images/logo-kemenag.png'))
+            ? asset('images/logo-kemenag.png')
+            : asset('images/logo-kemenag.svg'));
+@endphp
 <footer id="mainFooter" class="bg-slate-900 text-slate-300 border-t border-slate-800 mt-auto">
     <div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs">
-        <div class="text-center sm:text-left">
-            <p class="font-bold text-white">PTSP Kantor Kementerian Agama Kabupaten Nganjuk</p>
-            <p class="text-slate-400 mt-0.5">&copy; {{ date('Y') }} Kementerian Agama RI — Layanan Transparan, Akuntabel, &amp; Tanpa Biaya.</p>
+        <div class="flex items-center gap-3 text-center sm:text-left">
+            <img src="{{ $logoUrl }}" alt="Logo Kemenag" class="w-9 h-9 object-contain shrink-0 hidden sm:block" />
+            <div>
+                <p class="font-bold text-white">PTSP Kantor Kementerian Agama Kabupaten Nganjuk</p>
+                <p class="text-slate-400 mt-0.5">Jalan Dermojoyo 22, Payaman, Kec. Nganjuk, Kabupaten Nganjuk, Jawa Timur • WA: 0821-3233-9933</p>
+                <p class="text-slate-500 mt-0.5">&copy; {{ date('Y') }} Kementerian Agama RI — Layanan Transparan, Akuntabel, &amp; Tanpa Biaya.</p>
+            </div>
         </div>
         <div class="flex flex-wrap items-center justify-center gap-4 font-semibold">
             <a href="{{ route('ptsp.beranda') }}" class="hover:text-white transition">Beranda</a>
@@ -4437,86 +5115,119 @@ $files['resources/views/ptsp/tanda-terima.blade.php'] = <<<'FILE_CONTENT'
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Tanda Terima Pendaftaran — {{ $permohonan->no_tiket }}</title>
     <style>
-        @page { size: A5 landscape; margin: 12mm; }
+        /* Layout presisi 1 halaman saja (A5 Landscape) — kompatibel DomPDF & Cetak Browser */
+        @page { size: A5 landscape; margin: 7mm; }
         * { box-sizing: border-box; }
-        body { font-family: 'DejaVu Sans', Arial, Helvetica, sans-serif; background: #f1f5f9; color: #0f172a; margin: 0; padding: 18px; font-size: 12px; line-height: 1.45; }
-        .toolbar { max-width: 820px; margin: 0 auto 14px auto; display: flex; justify-content: space-between; align-items: center; gap: 10px; background: #ffffff; border: 1px solid #cbd5e1; border-radius: 12px; padding: 10px 14px; }
-        .btn { display: inline-block; padding: 8px 14px; border-radius: 8px; font-size: 12px; font-weight: 700; text-decoration: none; cursor: pointer; border: 1px solid #cbd5e1; background: #ffffff; color: #1e293b; }
-        .btn-primary { background: #047857; border-color: #047857; color: #ffffff; }
-        .sheet { max-width: 820px; margin: 0 auto; background: #ffffff; border: 2px solid #111827; }
-        table { width: 100%; border-collapse: collapse; }
-        .kop-table td { vertical-align: middle; padding: 12px 14px; }
-        .kop-title { font-size: 15px; font-weight: 800; letter-spacing: 0.3px; text-transform: uppercase; margin: 0; line-height: 1.3; }
-        .kop-sub { font-size: 10.5px; color: #334155; margin: 4px 0 0 0; }
-        .qr-caption { font-size: 8.5px; font-weight: 800; text-transform: uppercase; letter-spacing: 0.6px; line-height: 1.2; margin-top: 4px; text-align: center; }
-        .banner { background: #f1f5f9; border-top: 2px solid #111827; border-bottom: 2px solid #111827; text-align: center; padding: 8px 12px; font-size: 13px; font-weight: 800; letter-spacing: 3px; text-transform: uppercase; }
-        .info-table td { padding: 8px 14px; border-bottom: 1px solid #cbd5e1; vertical-align: top; font-size: 12px; }
-        .info-label { width: 175px; font-weight: 700; color: #111827; }
-        .info-colon { width: 18px; text-align: center; font-weight: 700; }
+        html, body {
+            font-family: 'DejaVu Sans', Arial, Helvetica, sans-serif;
+            background: #ffffff;
+            color: #0f172a;
+            margin: 0;
+            padding: 0;
+            font-size: 10px;
+            line-height: 1.32;
+        }
+        .sheet {
+            width: 100%;
+            background: #ffffff;
+            border: 1.8px solid #111827;
+            page-break-inside: avoid;
+        }
+        table { width: 100%; border-collapse: collapse; page-break-inside: avoid; }
+        tr { page-break-inside: avoid; }
+        .kop-table td { vertical-align: middle; padding: 7px 10px; }
+        .kop-title { font-size: 12.5px; font-weight: 800; letter-spacing: 0.25px; text-transform: uppercase; margin: 0; line-height: 1.22; }
+        .kop-sub { font-size: 8.8px; color: #334155; margin: 2px 0 0 0; line-height: 1.25; }
+        .banner {
+            background: #f1f5f9;
+            border-top: 1.8px solid #111827;
+            border-bottom: 1.8px solid #111827;
+            text-align: center;
+            padding: 5px 10px;
+            font-size: 11px;
+            font-weight: 800;
+            letter-spacing: 2.5px;
+            text-transform: uppercase;
+        }
+        .info-table td {
+            padding: 4.5px 10px;
+            border-bottom: 1px solid #cbd5e1;
+            vertical-align: top;
+            font-size: 9.8px;
+        }
+        .info-label { width: 135px; font-weight: 700; color: #111827; }
+        .info-colon { width: 14px; text-align: center; font-weight: 700; }
         .info-value-bold { font-weight: 800; color: #0f172a; }
-        .docs-box { border-top: 2px solid #111827; padding: 12px 14px; }
-        .docs-title { font-size: 11px; font-weight: 800; color: #7f1d1d; text-transform: uppercase; margin: 0 0 6px 0; }
-        .docs-list { margin: 0; padding-left: 18px; font-size: 11.5px; color: #1e293b; }
-        .docs-list li { margin-bottom: 3px; }
-        .footer-note { border-top: 1px solid #94a3b8; background: #f8fafc; text-align: center; padding: 10px 14px; font-size: 11px; font-style: italic; color: #334155; }
-        @media print { body { background: #ffffff !important; padding: 0 !important; } .no-print { display: none !important; } .sheet { max-width: 100% !important; } }
+        .docs-box { border-top: 1.8px solid #111827; padding: 6px 10px; page-break-inside: avoid; }
+        .docs-title { font-size: 9.2px; font-weight: 800; color: #7f1d1d; text-transform: uppercase; margin: 0 0 3px 0; }
+        .docs-list { margin: 0; padding-left: 16px; font-size: 9.2px; color: #1e293b; }
+        .docs-list li { margin-bottom: 1.5px; }
+        .footer-note {
+            border-top: 1px solid #94a3b8;
+            background: #f8fafc;
+            text-align: center;
+            padding: 5.5px 10px;
+            font-size: 9px;
+            font-style: italic;
+            color: #334155;
+            page-break-inside: avoid;
+        }
     </style>
 </head>
 <body>
     @php
         $dokumenList = is_array($permohonan->dokumen_paths) ? $permohonan->dokumen_paths : [];
-        $qrSvg = class_exists(\SimpleSoftwareIO\QrCode\Facades\QrCode::class)
-            ? \SimpleSoftwareIO\QrCode\Facades\QrCode::format('svg')->size(72)->margin(0)->generate($lacakUrl)
-            : null;
-    @endphp
 
-    <div class="toolbar no-print">
-        <a href="{{ route('ptsp.beranda') }}" class="btn">← Kembali ke Portal PTSP</a>
-        <button type="button" onclick="window.print()" class="btn btn-primary">Cetak / Simpan PDF</button>
-    </div>
+        // Muat logo resmi Kemenag ke Data URI agar 100% tampil baik di DomPDF maupun browser
+        $logoDataUri = null;
+        $pngPath  = public_path('images/logo-kemenag.png');
+        $webpPath = public_path('images/logo-kemenag.webp');
+        $svgPath  = public_path('images/logo-kemenag.svg');
+
+        if (file_exists($pngPath)) {
+            $logoDataUri = 'data:image/png;base64,' . base64_encode(file_get_contents($pngPath));
+        } elseif (file_exists($webpPath)) {
+            if (function_exists('imagecreatefromwebp') && function_exists('imagepng')) {
+                $img = @imagecreatefromwebp($webpPath);
+                if ($img) {
+                    imagesavealpha($img, true);
+                    ob_start();
+                    imagepng($img);
+                    $pngBytes = ob_get_clean();
+                    imagedestroy($img);
+                    if ($pngBytes) {
+                        $logoDataUri = 'data:image/png;base64,' . base64_encode($pngBytes);
+                    }
+                }
+            }
+            if (! $logoDataUri) {
+                $logoDataUri = 'data:image/webp;base64,' . base64_encode(file_get_contents($webpPath));
+            }
+        } elseif (file_exists($svgPath)) {
+            $logoDataUri = 'data:image/svg+xml;base64,' . base64_encode(file_get_contents($svgPath));
+        }
+    @endphp
 
     <div id="receiptPrintArea" class="sheet">
         <table class="kop-table">
             <tr>
-                <td style="width: 96px; text-align: center;">
-                    <svg width="74" height="74" viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
-                        <polygon points="50,5 93,36 77,92 23,92 7,36" fill="none" stroke="#111827" stroke-width="3.2" stroke-linejoin="round"/>
-                        <polygon points="50,11 87,39 73,87 27,87 13,39" fill="none" stroke="#111827" stroke-width="1.3" stroke-linejoin="round"/>
-                        <polygon points="50,18 53,26 61,26 55,31 57,39 50,34 43,39 45,31 39,26 47,26" fill="#111827"/>
-                        <path d="M35,52 Q42,48 50,53 Q58,48 65,52 L65,67 Q58,63 50,68 Q42,63 35,67 Z" fill="none" stroke="#111827" stroke-width="2"/>
-                        <line x1="50" y1="53" x2="50" y2="68" stroke="#111827" stroke-width="1.8"/>
-                        <path d="M25,74 Q50,83 75,74 L72,82 Q50,90 28,82 Z" fill="#ffffff" stroke="#111827" stroke-width="1.6"/>
-                        <text x="50" y="81.5" text-anchor="middle" font-size="6.2" font-weight="800" fill="#111827">IKHLAS BERAMAL</text>
-                    </svg>
+                <td style="width: 78px; text-align: center;">
+                    @if ($logoDataUri)
+                        <img src="{{ $logoDataUri }}" alt="Logo Kemenag" style="width: 60px; height: 60px; object-fit: contain;" />
+                    @endif
                 </td>
                 <td style="text-align: center;">
                     <p class="kop-title">KEMENTERIAN AGAMA REPUBLIK INDONESIA</p>
-                    <p class="kop-title">KANTOR KEMENTERIAN AGAMA</p>
-                    <p class="kop-title">KABUPATEN NGANJUK</p>
-                    <p class="kop-sub">PTSP Kemenag Kab. Nganjuk • WA Center 08113018113</p>
-                    <p class="kop-sub">Website: ptsp.kemenagnganjuk.go.id; E-mail: kabnganjuk@kemenag.go.id</p>
+                    <p class="kop-title">KANTOR KEMENTERIAN AGAMA KABUPATEN NGANJUK</p>
+                    <p class="kop-sub">Jalan Dermojoyo 22, Payaman, Kec. Nganjuk, Kabupaten Nganjuk, Jawa Timur</p>
+                    <p class="kop-sub">PTSP WA Center: 0821-3233-9933 &bull; Website: ptsp.kemenagnganjuk.go.id &bull; E-mail: kabnganjuk@kemenag.go.id</p>
                 </td>
-                <td style="width: 96px; text-align: center;">
-                    @if ($qrSvg)
-                        {!! $qrSvg !!}
-                    @else
-                        <svg width="70" height="70" viewBox="0 0 21 21" xmlns="http://www.w3.org/2000/svg" shape-rendering="crispEdges">
-                            <rect width="21" height="21" fill="#ffffff"/>
-                            <rect x="0" y="0" width="7" height="7" fill="#111827"/><rect x="1" y="1" width="5" height="5" fill="#ffffff"/><rect x="2" y="2" width="3" height="3" fill="#111827"/>
-                            <rect x="14" y="0" width="7" height="7" fill="#111827"/><rect x="15" y="1" width="5" height="5" fill="#ffffff"/><rect x="16" y="2" width="3" height="3" fill="#111827"/>
-                            <rect x="0" y="14" width="7" height="7" fill="#111827"/><rect x="1" y="15" width="5" height="5" fill="#ffffff"/><rect x="2" y="16" width="3" height="3" fill="#111827"/>
-                            <rect x="9" y="2" width="2" height="2" fill="#111827"/><rect x="11" y="5" width="2" height="2" fill="#111827"/>
-                            <rect x="8" y="8" width="3" height="2" fill="#111827"/><rect x="12" y="9" width="2" height="3" fill="#111827"/>
-                            <rect x="9" y="13" width="3" height="2" fill="#111827"/><rect x="15" y="11" width="3" height="2" fill="#111827"/>
-                            <rect x="14" y="15" width="2" height="4" fill="#111827"/><rect x="18" y="14" width="2" height="3" fill="#111827"/>
-                            <rect x="9" y="17" width="3" height="3" fill="#111827"/><rect x="17" y="18" width="3" height="2" fill="#111827"/>
-                        </svg>
-                    @endif
-                    <div class="qr-caption">LACAK<br />LAYANAN</div>
-                </td>
+                <td style="width: 78px;"></td>
             </tr>
         </table>
+
         <div class="banner">TANDA TERIMA PENDAFTARAN</div>
+
         <table class="info-table">
             <tr><td class="info-label">Nomor Agenda</td><td class="info-colon">:</td><td class="info-value-bold">{{ $permohonan->no_tiket }}</td></tr>
             <tr><td class="info-label">Tanggal Daftar</td><td class="info-colon">:</td><td>{{ $tanggalDaftar }}</td></tr>
@@ -4527,16 +5238,18 @@ $files['resources/views/ptsp/tanda-terima.blade.php'] = <<<'FILE_CONTENT'
             <tr><td class="info-label">Perihal</td><td class="info-colon">:</td><td class="info-value-bold">{{ $permohonan->perihal }}</td></tr>
             <tr><td class="info-label" style="border-bottom: none;">Keterangan</td><td class="info-colon" style="border-bottom: none;">:</td><td style="border-bottom: none;">{{ $permohonan->tujuan_atas_nama ? 'Tujuan: ' . $permohonan->tujuan_atas_nama : '-' }}</td></tr>
         </table>
+
         <div class="docs-box">
             <p class="docs-title">DOKUMEN PENDUKUNG:</p>
             <ol class="docs-list">
                 @forelse ($dokumenList as $dok)
-                    <li>{{ $dok['label'] ?? 'Dokumen Pendukung' }} @if (! empty($dok['file_name'])) <span style="color: #64748b;">({{ $dok['file_name'] }})</span> @endif</li>
+                    <li>{{ $dok['label'] ?? 'Dokumen Pendukung' }}@if (! empty($dok['file_name'])) <span style="color: #64748b;">({{ $dok['file_name'] }})</span>@endif</li>
                 @empty
                     <li>-</li>
                 @endforelse
             </ol>
         </div>
+
         <div class="footer-note">Gunakan nomor agenda di atas untuk melacak progres permohonan Anda melalui website PTSP Kemenag Kabupaten Nganjuk.</div>
     </div>
 </body>
@@ -4591,7 +5304,7 @@ $files['resources/views/ptsp/panduan.blade.php'] = <<<'FILE_CONTENT'
             <div class="grid sm:grid-cols-3 gap-4 text-xs text-slate-600">
                 <div class="p-4 rounded-xl bg-slate-50 border border-slate-200/70">
                     <span class="block font-bold text-slate-900 mb-1">Alamat Kantor</span>
-                    Jl. Dermojoyo No. 22, Payaman, Kec. Nganjuk, Kabupaten Nganjuk, Jawa Timur 64418
+                    Jalan Dermojoyo 22, Payaman, Kec. Nganjuk<br />Kabupaten Nganjuk, Jawa Timur
                 </div>
                 <div class="p-4 rounded-xl bg-slate-50 border border-slate-200/70">
                     <span class="block font-bold text-slate-900 mb-1">Jam Pelayanan</span>
@@ -4599,12 +5312,63 @@ $files['resources/views/ptsp/panduan.blade.php'] = <<<'FILE_CONTENT'
                 </div>
                 <div class="p-4 rounded-xl bg-slate-50 border border-slate-200/70">
                     <span class="block font-bold text-slate-900 mb-1">Layanan Informasi &amp; WA</span>
-                    Telp: (0358) 321275<br />Email: kabnganjuk@kemenag.go.id
+                    WA Center: 0821-3233-9933<br />Email: kabnganjuk@kemenag.go.id
                 </div>
             </div>
         </div>
     </div>
 @endsection
+FILE_CONTENT;
+
+// ----------------------------------------------------------------------------
+// 2.8 ASET LOGO KEMENAG BERWARNA (FALLBACK VEKTOR SVG TAJAM)
+// ----------------------------------------------------------------------------
+$files['public/images/logo-kemenag.svg'] = <<<'FILE_CONTENT'
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+  <!-- Perisai Segilima Bingkai Emas & Dasar Hijau Kemenag -->
+  <polygon points="100,6 194,74 158,194 42,194 6,74" fill="#FFD400" stroke="#111827" stroke-width="4" stroke-linejoin="round"/>
+  <polygon points="100,17 183,78 151,184 49,184 17,78" fill="#006A28" stroke="#111827" stroke-width="2.5" stroke-linejoin="round"/>
+
+  <!-- Bintang Segilima Emas -->
+  <polygon points="100,34 105.5,50 122.5,50 109,60 114,76 100,66.5 86,76 91,60 77.5,50 94.5,50" fill="#FACC15" stroke="#92400E" stroke-width="1.2"/>
+
+  <!-- Tangkai Kapas (Kiri) -->
+  <path d="M62,145 C40,122 40,86 74,56" fill="none" stroke="#84CC16" stroke-width="3.2" stroke-linecap="round"/>
+  <g fill="#FFFFFF" stroke="#4D7C0F" stroke-width="1.2">
+    <circle cx="52" cy="126" r="6"/><circle cx="46" cy="112" r="6"/><circle cx="45" cy="96" r="6"/>
+    <circle cx="50" cy="81" r="6"/><circle cx="59" cy="68" r="5.5"/><circle cx="71" cy="57" r="5"/>
+  </g>
+
+  <!-- Tangkai Padi (Kanan) -->
+  <path d="M138,145 C160,122 160,86 126,56" fill="none" stroke="#F59E0B" stroke-width="3.2" stroke-linecap="round"/>
+  <g fill="#FACC15" stroke="#92400E" stroke-width="1.1">
+    <ellipse cx="147" cy="126" rx="4.5" ry="7.5" transform="rotate(25 147 126)"/>
+    <ellipse cx="154" cy="112" rx="4.5" ry="7.5" transform="rotate(10 154 112)"/>
+    <ellipse cx="155" cy="96" rx="4.5" ry="7.5" transform="rotate(-10 155 96)"/>
+    <ellipse cx="150" cy="81" rx="4.5" ry="7.5" transform="rotate(-28 150 81)"/>
+    <ellipse cx="141" cy="68" rx="4.2" ry="7" transform="rotate(-42 141 68)"/>
+    <ellipse cx="129" cy="57" rx="4" ry="6.5" transform="rotate(-55 129 57)"/>
+  </g>
+
+  <!-- Rehal (Penyangga Kitab) -->
+  <polygon points="73,115 127,142 121,148 67,121" fill="#FFFFFF" stroke="#111827" stroke-width="2"/>
+  <polygon points="127,115 73,142 79,148 133,121" fill="#FFFFFF" stroke="#111827" stroke-width="2"/>
+  <polygon points="86,129 114,129 124,142 76,142" fill="#111827"/>
+
+  <!-- Kitab Suci Terbuka -->
+  <path d="M74,88 Q87,84 100,92 Q113,84 126,88 L128,117 Q114,113 100,121 Q86,113 72,117 Z" fill="#FACC15" stroke="#111827" stroke-width="2.2" stroke-linejoin="round"/>
+  <line x1="100" y1="92" x2="100" y2="121" stroke="#111827" stroke-width="2"/>
+  <g stroke="#78350F" stroke-width="1.3" stroke-linecap="round">
+    <line x1="80" y1="97" x2="94" y2="99"/><line x1="80" y1="104" x2="94" y2="106"/><line x1="80" y1="111" x2="94" y2="113"/>
+    <line x1="106" y1="99" x2="120" y2="97"/><line x1="106" y1="106" x2="120" y2="104"/><line x1="106" y1="113" x2="120" y2="111"/>
+  </g>
+
+  <!-- Pita IKHLAS BERAMAL -->
+  <path d="M36,149 L56,147 L63,163 L43,167 L48,158 Z" fill="#FFFFFF" stroke="#111827" stroke-width="2.2" stroke-linejoin="round"/>
+  <path d="M164,149 L144,147 L137,163 L157,167 L152,158 Z" fill="#FFFFFF" stroke="#111827" stroke-width="2.2" stroke-linejoin="round"/>
+  <path d="M55,146 Q100,164 145,146 L140,166 Q100,183 60,166 Z" fill="#FFFFFF" stroke="#111827" stroke-width="2.4" stroke-linejoin="round"/>
+  <text x="100" y="164" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="10.2" font-weight="900" fill="#111827" letter-spacing="0.4">IKHLAS BERAMAL</text>
+</svg>
 FILE_CONTENT;
 
 foreach ($files as $relativePath => $content) {
@@ -4636,5 +5400,8 @@ echo "DEMO LACAK LAYANAN:\n";
 echo "  - Proses    : PTSP-NGJ-2026-4821 | WA: 081234567890\n";
 echo "  - Perbaikan : PTSP-NGJ-2026-4780 | WA: 081355667788\n";
 echo "  - Selesai   : PTSP-NGJ-2026-4799 | WA: 085611223344\n\n";
+echo "LOGO KEMENAG KUSTOM (OPSIONAL):\n";
+echo "  Salin file 'logo-kemenag.webp' Anda ke folder: public/images/logo-kemenag.webp\n";
+echo "  (Bila belum disalin, sistem otomatis memakai public/images/logo-kemenag.svg).\n\n";
 echo "PENTING: Hapus install_ptsp_laravel.php sebelum upload ke server produksi!\n";
 echo "==================================================================\n\n";

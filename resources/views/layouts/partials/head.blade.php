@@ -1,8 +1,16 @@
+@php
+    $faviconUrl = file_exists(public_path('images/logo-kemenag.webp'))
+        ? asset('images/logo-kemenag.webp')
+        : (file_exists(public_path('images/logo-kemenag.png'))
+            ? asset('images/logo-kemenag.png')
+            : asset('images/logo-kemenag.svg'));
+@endphp
 <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="csrf-token" content="{{ csrf_token() }}" />
     <meta name="description" content="@yield('meta_description', 'Portal Pelayanan Terpadu Satu Pintu (PTSP) Kantor Kementerian Agama Kabupaten Nganjuk.')" />
+    <link rel="icon" href="{{ $faviconUrl }}" />
     <title>@yield('title', 'PTSP Kemenag Kabupaten Nganjuk — Pelayanan Terpadu Satu Pintu')</title>
 
     <link rel="preconnect" href="https://fonts.googleapis.com" />

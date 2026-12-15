@@ -1,0 +1,45 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+  <!-- Perisai Segilima Bingkai Emas & Dasar Hijau Kemenag -->
+  <polygon points="100,6 194,74 158,194 42,194 6,74" fill="#FFD400" stroke="#111827" stroke-width="4" stroke-linejoin="round"/>
+  <polygon points="100,17 183,78 151,184 49,184 17,78" fill="#006A28" stroke="#111827" stroke-width="2.5" stroke-linejoin="round"/>
+
+  <!-- Bintang Segilima Emas -->
+  <polygon points="100,34 105.5,50 122.5,50 109,60 114,76 100,66.5 86,76 91,60 77.5,50 94.5,50" fill="#FACC15" stroke="#92400E" stroke-width="1.2"/>
+
+  <!-- Tangkai Kapas (Kiri) -->
+  <path d="M62,145 C40,122 40,86 74,56" fill="none" stroke="#84CC16" stroke-width="3.2" stroke-linecap="round"/>
+  <g fill="#FFFFFF" stroke="#4D7C0F" stroke-width="1.2">
+    <circle cx="52" cy="126" r="6"/><circle cx="46" cy="112" r="6"/><circle cx="45" cy="96" r="6"/>
+    <circle cx="50" cy="81" r="6"/><circle cx="59" cy="68" r="5.5"/><circle cx="71" cy="57" r="5"/>
+  </g>
+
+  <!-- Tangkai Padi (Kanan) -->
+  <path d="M138,145 C160,122 160,86 126,56" fill="none" stroke="#F59E0B" stroke-width="3.2" stroke-linecap="round"/>
+  <g fill="#FACC15" stroke="#92400E" stroke-width="1.1">
+    <ellipse cx="147" cy="126" rx="4.5" ry="7.5" transform="rotate(25 147 126)"/>
+    <ellipse cx="154" cy="112" rx="4.5" ry="7.5" transform="rotate(10 154 112)"/>
+    <ellipse cx="155" cy="96" rx="4.5" ry="7.5" transform="rotate(-10 155 96)"/>
+    <ellipse cx="150" cy="81" rx="4.5" ry="7.5" transform="rotate(-28 150 81)"/>
+    <ellipse cx="141" cy="68" rx="4.2" ry="7" transform="rotate(-42 141 68)"/>
+    <ellipse cx="129" cy="57" rx="4" ry="6.5" transform="rotate(-55 129 57)"/>
+  </g>
+
+  <!-- Rehal (Penyangga Kitab) -->
+  <polygon points="73,115 127,142 121,148 67,121" fill="#FFFFFF" stroke="#111827" stroke-width="2"/>
+  <polygon points="127,115 73,142 79,148 133,121" fill="#FFFFFF" stroke="#111827" stroke-width="2"/>
+  <polygon points="86,129 114,129 124,142 76,142" fill="#111827"/>
+
+  <!-- Kitab Suci Terbuka -->
+  <path d="M74,88 Q87,84 100,92 Q113,84 126,88 L128,117 Q114,113 100,121 Q86,113 72,117 Z" fill="#FACC15" stroke="#111827" stroke-width="2.2" stroke-linejoin="round"/>
+  <line x1="100" y1="92" x2="100" y2="121" stroke="#111827" stroke-width="2"/>
+  <g stroke="#78350F" stroke-width="1.3" stroke-linecap="round">
+    <line x1="80" y1="97" x2="94" y2="99"/><line x1="80" y1="104" x2="94" y2="106"/><line x1="80" y1="111" x2="94" y2="113"/>
+    <line x1="106" y1="99" x2="120" y2="97"/><line x1="106" y1="106" x2="120" y2="104"/><line x1="106" y1="113" x2="120" y2="111"/>
+  </g>
+
+  <!-- Pita IKHLAS BERAMAL -->
+  <path d="M36,149 L56,147 L63,163 L43,167 L48,158 Z" fill="#FFFFFF" stroke="#111827" stroke-width="2.2" stroke-linejoin="round"/>
+  <path d="M164,149 L144,147 L137,163 L157,167 L152,158 Z" fill="#FFFFFF" stroke="#111827" stroke-width="2.2" stroke-linejoin="round"/>
+  <path d="M55,146 Q100,164 145,146 L140,166 Q100,183 60,166 Z" fill="#FFFFFF" stroke="#111827" stroke-width="2.4" stroke-linejoin="round"/>
+  <text x="100" y="164" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-size="10.2" font-weight="900" fill="#111827" letter-spacing="0.4">IKHLAS BERAMAL</text>
+</svg>

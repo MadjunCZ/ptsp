@@ -4,6 +4,7 @@ namespace App\Providers\Filament;
 
 use App\Filament\Pages\Auth\Login;
 use App\Filament\Pages\LaporanStatistik;
+use App\Filament\Pages\MasterLayanan;
 use App\Filament\Pages\PermohonanMasuk;
 use App\Filament\Pages\RolePermissionManager;
 use App\Filament\Widgets\PermohonanTerbaruWidget;
@@ -64,6 +65,7 @@ class AdminPanelProvider extends PanelProvider
             ->pages([
                 Dashboard::class,
                 PermohonanMasuk::class,
+                MasterLayanan::class,
                 LaporanStatistik::class,
                 RolePermissionManager::class,
             ])

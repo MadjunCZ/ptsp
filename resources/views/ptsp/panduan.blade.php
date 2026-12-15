@@ -45,7 +45,7 @@
             <div class="grid sm:grid-cols-3 gap-4 text-xs text-slate-600">
                 <div class="p-4 rounded-xl bg-slate-50 border border-slate-200/70">
                     <span class="block font-bold text-slate-900 mb-1">Alamat Kantor</span>
-                    Jl. Dermojoyo No. 22, Payaman, Kec. Nganjuk, Kabupaten Nganjuk, Jawa Timur 64418
+                    Jalan Dermojoyo 22, Payaman, Kec. Nganjuk<br />Kabupaten Nganjuk, Jawa Timur
                 </div>
                 <div class="p-4 rounded-xl bg-slate-50 border border-slate-200/70">
                     <span class="block font-bold text-slate-900 mb-1">Jam Pelayanan</span>
@@ -53,7 +53,7 @@
                 </div>
                 <div class="p-4 rounded-xl bg-slate-50 border border-slate-200/70">
                     <span class="block font-bold text-slate-900 mb-1">Layanan Informasi &amp; WA</span>
-                    Telp: (0358) 321275<br />Email: kabnganjuk@kemenag.go.id
+                    WA Center: 0821-3233-9933<br />Email: kabnganjuk@kemenag.go.id
                 </div>
             </div>
         </div>

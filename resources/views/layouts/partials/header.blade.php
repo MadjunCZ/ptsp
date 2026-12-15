@@ -1,13 +1,15 @@
+@php
+    $logoUrl = file_exists(public_path('images/logo-kemenag.webp'))
+        ? asset('images/logo-kemenag.webp')
+        : (file_exists(public_path('images/logo-kemenag.png'))
+            ? asset('images/logo-kemenag.png')
+            : asset('images/logo-kemenag.svg'));
+@endphp
 <header id="mainHeader" class="sticky top-0 z-30 bg-white/95 backdrop-blur-md border-b border-slate-200/90">
     <div class="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8">
         <div class="flex items-center justify-between h-16 sm:h-20 gap-3">
             <a href="{{ route('ptsp.beranda') }}" class="flex items-center gap-3 text-left focus:outline-none group shrink-0">
-                <div class="w-10 h-10 rounded-xl bg-emerald-700 text-white flex items-center justify-center shadow-sm group-hover:bg-emerald-800 transition">
-                    <svg class="w-6 h-6 text-amber-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1.8">
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 3l7 4v5c0 4.5-3 8.2-7 9-4-.8-7-4.5-7-9V7l7-4z" />
-                        <path stroke-linecap="round" stroke-linejoin="round" d="M9.5 12.5l1.75 1.75L15 10.5" />
-                    </svg>
-                </div>
+                <img src="{{ $logoUrl }}" alt="Logo Kemenag Kabupaten Nganjuk" class="w-10 h-10 sm:w-11 sm:h-11 object-contain shrink-0 transition-transform group-hover:scale-105" />
                 <div class="leading-tight">
                     <span class="block text-sm sm:text-base font-extrabold tracking-tight text-slate-900">PTSP KEMENAG</span>
                     <span class="block text-[11px] sm:text-xs font-medium text-emerald-700">Kabupaten Nganjuk</span>
