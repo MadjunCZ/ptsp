@@ -1,0 +1,348 @@
+<?php
+
+namespace App\Http\Controllers;
+
+use App\Models\Layanan;
+use App\Models\Permohonan;
+use App\Models\PermohonanLog;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\URL;
+use Illuminate\View\View;
+use Symfony\Component\HttpFoundation\Response;
+use Throwable;
+
+class PtspController extends Controller
+{
+    public function beranda(): View
+    {
+        $layananAktif   = Layanan::where('is_active', true)->get();
+        $totalKategori  = $layananAktif->pluck('kategori_seksi')->unique()->count();
+        $totalLayanan   = $layananAktif->count();
+        $kategoriCounts = $layananAktif->groupBy('kategori_seksi')->map->count()->toArray();
+
+        return view('ptsp.beranda', compact('totalKategori', 'totalLayanan', 'kategoriCounts'));
+    }
+
+    public function ajukan(): View
+    {
+        $layananByKategori = Layanan::where('is_active', true)
+            ->orderBy('kategori_seksi')
+            ->orderBy('nama')
+            ->get()
+            ->groupBy('kategori_seksi');
+
+        return view('ptsp.ajukan', compact('layananByKategori'));
+    }
+
+    public function panduan(): View
+    {
+        return view('ptsp.panduan');
+    }
+
+    public function storePermohonan(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'layanan_id'       => ['required', 'integer', 'exists:layanans,id'],
+            'nama_lengkap'     => ['required', 'string', 'max:150'],
+            'no_wa'            => ['required', 'string', 'min:9', 'max:25'],
+            'no_surat'         => ['nullable', 'string', 'max:100'],
+            'tanggal_surat'    => ['nullable', 'date'],
+            'asal_instansi'    => ['nullable', 'string', 'max:150'],
+            'tujuan_atas_nama' => ['nullable', 'string', 'max:150'],
+            'perihal'          => ['required', 'string', 'max:1000'],
+            'dokumen'          => ['required', 'array', 'min:1'],
+            'dokumen.*'        => ['required', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:5120'],
+        ], [
+            'dokumen.*.mimes' => 'Setiap berkas harus berformat PDF, JPG, atau PNG.',
+            'dokumen.*.max'   => 'Ukuran maksimal setiap berkas adalah 5 MB.',
+        ]);
+
+        $uploadedPaths = [];
+
+        try {
+            $permohonan = DB::transaction(function () use ($request, $validated, &$uploadedPaths) {
+                $layanan = Layanan::where('id', $validated['layanan_id'])
+                    ->where('is_active', true)
+                    ->firstOrFail();
+
+                $noTiket = $this->generateTicketNumber();
+                $folder  = 'dokumen-ptsp/' . date('Y/m') . '/' . $noTiket;
+
+                foreach ($request->file('dokumen', []) as $index => $file) {
+                    $label = $layanan->dokumen_wajib[$index]['nama_dokumen'] ?? ('Dokumen ' . ($index + 1));
+                    $path  = $file->store($folder, 'public');
+
+                    $uploadedPaths[] = [
+                        'label'     => $label,
+                        'file_name' => $file->getClientOriginalName(),
+                        'path'      => $path,
+                        'status'    => 'valid',
+                        'note'      => '',
+                    ];
+                }
+
+                $p = Permohonan::create([
+                    'no_tiket'         => $noTiket,
+                    'layanan_id'       => $layanan->id,
+                    'nama_lengkap'     => $validated['nama_lengkap'],
+                    'no_wa'            => $this->normalizePhone($validated['no_wa']),
+                    'no_surat'         => $validated['no_surat'] ?? null,
+                    'tanggal_surat'    => $validated['tanggal_surat'] ?? null,
+                    'asal_instansi'    => $validated['asal_instansi'] ?: 'Perorangan',
+                    'tujuan_atas_nama' => $validated['tujuan_atas_nama'] ?? null,
+                    'perihal'          => $validated['perihal'],
+                    'dokumen_paths'    => $uploadedPaths,
+                    'status'           => Permohonan::STATUS_MENUNGGU,
+                ]);
+
+                PermohonanLog::create([
+                    'permohonan_id' => $p->id,
+                    'status'        => Permohonan::STATUS_MENUNGGU,
+                    'keterangan'    => 'Permohonan baru berhasil dikirim melalui portal PTSP Online.',
+                ]);
+
+                return $p;
+            });
+
+            $permohonan->load('layanan');
+
+            $tandaTerimaUrl = URL::temporarySignedRoute(
+                'ptsp.tanda-terima',
+                now()->addDays(7),
+                ['no_tiket' => $permohonan->no_tiket]
+            );
+
+            return response()->json([
+                'success' => true,
+                'message' => 'Permohonan berhasil dikirim.',
+                'data'    => [
+                    'no_tiket'         => $permohonan->no_tiket,
+                    'nama_lengkap'     => $permohonan->nama_lengkap,
+                    'no_wa'            => $permohonan->no_wa,
+                    'layanan'          => $permohonan->layanan->nama,
+                    'estimasi_sla'     => $permohonan->layanan->estimasi_sla,
+                    'status'           => $permohonan->display_status,
+                    'tanda_terima_url' => $tandaTerimaUrl,
+                ],
+            ], 201);
+        } catch (Throwable $e) {
+            foreach ($uploadedPaths as $item) {
+                if (! empty($item['path'])) {
+                    Storage::disk('public')->delete($item['path']);
+                }
+            }
+
+            Log::error('Gagal menyimpan permohonan PTSP: ' . $e->getMessage());
+
+            return response()->json([
+                'success' => false,
+                'message' => 'Terjadi kesalahan saat memproses permohonan. Silakan coba kembali.',
+            ], 500);
+        }
+    }
+
+    public function lacak(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'no_tiket' => ['required', 'string', 'max:40'],
+            'no_wa'    => ['required', 'string', 'min:9', 'max:25'],
+        ]);
+
+        $ticketCode   = strtoupper(trim($validated['no_tiket']));
+        $normalizedWa = $this->normalizePhone($validated['no_wa']);
+
+        $permohonan = Permohonan::with(['layanan', 'logs'])
+            ->where('no_tiket', $ticketCode)
+            ->first();
+
+        if (! $permohonan) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Nomor tiket tidak ditemukan. Periksa kembali kode tiket Anda.',
+            ], 404);
+        }
+
+        if ($this->normalizePhone($permohonan->no_wa) !== $normalizedWa) {
+            return response()->json([
+                'success' => false,
+                'message' => 'No. WhatsApp tidak sesuai dengan data pendaftaran untuk tiket tersebut.',
+            ], 422);
+        }
+
+        $tandaTerimaUrl = URL::temporarySignedRoute(
+            'ptsp.tanda-terima',
+            now()->addDays(1),
+            ['no_tiket' => $permohonan->no_tiket]
+        );
+
+        $perbaikanUrl = null;
+        $berkasPerbaikan = [];
+        if ($permohonan->status === Permohonan::STATUS_PERBAIKAN) {
+            $perbaikanUrl = URL::temporarySignedRoute(
+                'ptsp.perbaikan.show',
+                now()->addDays(3),
+                ['no_tiket' => $permohonan->no_tiket]
+            );
+            $docs = is_array($permohonan->dokumen_paths) ? $permohonan->dokumen_paths : [];
+            $flagged = array_values(array_filter($docs, fn ($d) => ($d['status'] ?? '') === 'revision'));
+            $berkasPerbaikan = count($flagged) > 0 ? $flagged : $docs;
+        }
+
+        $dokumenHasilUrl = null;
+        if ($permohonan->status === Permohonan::STATUS_SELESAI && ! empty($permohonan->dokumen_hasil_path)) {
+            $dokumenHasilUrl = URL::temporarySignedRoute(
+                'ptsp.hasil.download',
+                now()->addHours(12),
+                ['no_tiket' => $permohonan->no_tiket]
+            );
+        }
+
+        return response()->json([
+            'success' => true,
+            'data'    => [
+                'no_tiket'           => $permohonan->no_tiket,
+                'nama_lengkap'       => $permohonan->nama_lengkap,
+                'no_wa'              => $permohonan->no_wa,
+                'layanan'            => $permohonan->seksi_label . ' — ' . ($permohonan->layanan->nama ?? '-'),
+                'status'             => $permohonan->display_status,
+                'status_raw'         => $permohonan->status,
+                'catatan_petugas'    => $permohonan->catatan_petugas,
+                'diperbarui'         => $permohonan->updated_at->format('d M Y, H:i') . ' WIB',
+                'tanda_terima_url'   => $tandaTerimaUrl,
+                'perbaikan_url'      => $perbaikanUrl,
+                'berkas_perbaikan'   => $berkasPerbaikan,
+                'dokumen_hasil_url'  => $dokumenHasilUrl,
+                'dokumen_hasil_nama' => $permohonan->dokumen_hasil_nama ?: basename((string) $permohonan->dokumen_hasil_path),
+                'riwayat'            => $permohonan->logs->map(fn ($log) => [
+                    'status'     => $log->status,
+                    'waktu'      => $log->created_at->format('d M Y, H:i') . ' WIB',
+                    'keterangan' => $log->keterangan,
+                ])->values(),
+            ],
+        ]);
+    }
+
+    public function tandaTerima(Request $request, string $no_tiket): Response|View
+    {
+        $permohonan = Permohonan::with('layanan')
+            ->where('no_tiket', strtoupper(trim($no_tiket)))
+            ->firstOrFail();
+
+        $data = [
+            'permohonan'    => $permohonan,
+            'tanggalDaftar' => $permohonan->created_at->format('d-m-Y') . ' (' . $permohonan->created_at->format('H:i') . ' WIB)',
+            'lacakUrl'      => route('ptsp.beranda') . '?lacak=' . urlencode($permohonan->no_tiket),
+        ];
+
+        if (class_exists(\Barryvdh\DomPDF\Facade\Pdf::class)) {
+            $pdf = \Barryvdh\DomPDF\Facade\Pdf::loadView('ptsp.tanda-terima', $data)
+                ->setPaper('a5', 'landscape');
+
+            return $pdf->download("Tanda_Terima_{$permohonan->no_tiket}.pdf");
+        }
+
+        return view('ptsp.tanda-terima', $data);
+    }
+
+    public function showPerbaikan(Request $request, string $no_tiket): View
+    {
+        $permohonan = Permohonan::with('layanan')
+            ->where('no_tiket', strtoupper(trim($no_tiket)))
+            ->firstOrFail();
+
+        $submitUrl = URL::temporarySignedRoute(
+            'ptsp.perbaikan.submit',
+            now()->addHours(6),
+            ['no_tiket' => $permohonan->no_tiket]
+        );
+
+        return view('ptsp.perbaikan', compact('permohonan', 'submitUrl'));
+    }
+
+    public function submitPerbaikan(Request $request, string $no_tiket): RedirectResponse
+    {
+        $permohonan = Permohonan::where('no_tiket', strtoupper(trim($no_tiket)))->firstOrFail();
+
+        $request->validate([
+            'perihal'        => ['nullable', 'string', 'max:1000'],
+            'catatan_rev'    => ['nullable', 'string', 'max:500'],
+            'revisi_files'   => ['required', 'array', 'min:1'],
+            'revisi_files.*' => ['required', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:5120'],
+        ]);
+
+        $docs = is_array($permohonan->dokumen_paths) ? $permohonan->dokumen_paths : [];
+        $folder = 'dokumen-ptsp/' . date('Y/m') . '/' . $permohonan->no_tiket;
+        $replacedLabels = [];
+
+        foreach ($request->file('revisi_files', []) as $idx => $file) {
+            if (! isset($docs[$idx])) {
+                continue;
+            }
+            $path = $file->store($folder, 'public');
+            $oldName = $docs[$idx]['file_name'] ?? '';
+            $docs[$idx]['previous_file_name'] = $oldName;
+            $docs[$idx]['file_name'] = $file->getClientOriginalName();
+            $docs[$idx]['path'] = $path;
+            $docs[$idx]['status'] = 'revised';
+            $docs[$idx]['note'] = '';
+            $replacedLabels[] = $docs[$idx]['label'] ?? ('Dokumen ' . ($idx + 1));
+        }
+
+        $extraNote = trim((string) $request->input('catatan_rev', ''));
+        $permohonan->update([
+            'perihal'          => trim((string) $request->input('perihal')) ?: $permohonan->perihal,
+            'dokumen_paths'    => $docs,
+            'status'           => Permohonan::STATUS_MENUNGGU,
+            'has_new_revision' => true,
+            'catatan_petugas'  => $extraNote ? "[Revisi Pemohon] {$extraNote}" : 'Berkas revisi telah diunggah ulang oleh pemohon.',
+        ]);
+
+        PermohonanLog::create([
+            'permohonan_id' => $permohonan->id,
+            'status'        => Permohonan::STATUS_MENUNGGU,
+            'keterangan'    => 'Pemohon mengunggah ulang berkas: ' . implode(', ', $replacedLabels) . ($extraNote ? " — \"{$extraNote}\"" : ''),
+        ]);
+
+        return redirect()
+            ->route('ptsp.beranda')
+            ->with('status_revisi', "Berkas perbaikan untuk tiket {$permohonan->no_tiket} berhasil dikirim dan kembali masuk antrean verifikasi Tim PTSP.");
+    }
+
+    public function downloadHasil(string $no_tiket): Response
+    {
+        $permohonan = Permohonan::where('no_tiket', strtoupper(trim($no_tiket)))->firstOrFail();
+
+        abort_if(empty($permohonan->dokumen_hasil_path), 404, 'Dokumen hasil belum tersedia.');
+        abort_unless(Storage::disk('public')->exists($permohonan->dokumen_hasil_path), 404, 'File dokumen tidak ditemukan.');
+
+        return Storage::disk('public')->download(
+            $permohonan->dokumen_hasil_path,
+            $permohonan->dokumen_hasil_nama ?: basename($permohonan->dokumen_hasil_path)
+        );
+    }
+
+    private function normalizePhone(string $phone): string
+    {
+        $digits = preg_replace('/\D+/', '', $phone) ?? '';
+        if (str_starts_with($digits, '62')) {
+            return '0' . substr($digits, 2);
+        }
+        return $digits;
+    }
+
+    private function generateTicketNumber(): string
+    {
+        $year = date('Y');
+        do {
+            $random = str_pad((string) random_int(1000, 9999), 4, '0', STR_PAD_LEFT);
+            $code   = "PTSP-NGJ-{$year}-{$random}";
+        } while (Permohonan::where('no_tiket', $code)->exists());
+
+        return $code;
+    }
+}

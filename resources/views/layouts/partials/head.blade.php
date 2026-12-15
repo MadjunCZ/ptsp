@@ -1,0 +1,65 @@
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="csrf-token" content="{{ csrf_token() }}" />
+    <meta name="description" content="@yield('meta_description', 'Portal Pelayanan Terpadu Satu Pintu (PTSP) Kantor Kementerian Agama Kabupaten Nganjuk.')" />
+    <title>@yield('title', 'PTSP Kemenag Kabupaten Nganjuk — Pelayanan Terpadu Satu Pintu')</title>
+
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+    @if (file_exists(public_path('build/manifest.json')) || file_exists(public_path('hot')))
+        @vite(['resources/css/app.css', 'resources/js/app.js'])
+    @else
+        <script src="https://cdn.tailwindcss.com"></script>
+        <script>
+            tailwind.config = {
+                theme: {
+                    extend: {
+                        fontFamily: { sans: ['Inter', 'system-ui', 'sans-serif'] },
+                        colors: { emas: { 400: '#fbbf24', 500: '#f59e0b', 600: '#d97706' } }
+                    }
+                }
+            };
+        </script>
+    @endif
+
+    <style>
+        html { font-family: 'Inter', system-ui, -apple-system, sans-serif; scroll-behavior: smooth; }
+        html.font-lg { font-size: 17px; }
+        html.font-xl { font-size: 19px; }
+        html.mode-high-contrast body { background-color: #000000 !important; color: #facc15 !important; }
+        html.mode-high-contrast header,
+        html.mode-high-contrast main,
+        html.mode-high-contrast footer,
+        html.mode-high-contrast .bg-white,
+        html.mode-high-contrast .bg-slate-50,
+        html.mode-high-contrast .bg-emerald-50 {
+            background-color: #0a0a0a !important;
+            color: #facc15 !important;
+            border-color: #facc15 !important;
+        }
+        html.mode-high-contrast input,
+        html.mode-high-contrast select,
+        html.mode-high-contrast textarea {
+            background-color: #000000 !important;
+            color: #facc15 !important;
+            border-color: #facc15 !important;
+        }
+        ::-webkit-scrollbar { width: 7px; height: 7px; }
+        ::-webkit-scrollbar-track { background: #f1f5f9; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
+        ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+        @media print {
+            body * { visibility: hidden !important; }
+            #receiptPrintArea, #receiptPrintArea * { visibility: visible !important; }
+            #receiptPrintArea {
+                position: fixed !important; left: 0 !important; top: 0 !important;
+                width: 100% !important; margin: 0 !important; padding: 12px !important;
+                background: #ffffff !important; box-shadow: none !important;
+            }
+        }
+    </style>
+    @stack('styles')
+</head>
