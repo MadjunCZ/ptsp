@@ -86,12 +86,18 @@
                     />
                 </div>
                 <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
-                    <select wire:model.live="kategoriFilter" class="ml-select" style="font-weight:600;">
-                        <option value="ALL">Semua Kategori</option>
-                        @foreach (\App\Models\Layanan::KATEGORI_OPTIONS as $kode => $lbl)
-                            <option value="{{ $kode }}">{{ str_replace('_', ' ', $kode) }}</option>
-                        @endforeach
-                    </select>
+                    @if (! $this->isSeksiLocked())
+                        <select wire:model.live="kategoriFilter" class="ml-select" style="font-weight:600;">
+                            <option value="ALL">Semua Kategori</option>
+                            @foreach (\App\Models\Layanan::KATEGORI_OPTIONS as $kode => $lbl)
+                                <option value="{{ $kode }}">{{ str_replace('_', ' ', $kode) }}</option>
+                            @endforeach
+                        </select>
+                    @else
+                        <span class="ml-badge" style="background:#e0f2fe;color:#075985;border-color:#bae6fd;padding:6px 10px;">
+                            Seksi: {{ str_replace('_', ' ', auth()->user()->seksi ?? '') }}
+                        </span>
+                    @endif
                     <select wire:model.live="activeFilter" class="ml-select" style="font-weight:600;">
                         <option value="ALL">Semua Publikasi</option>
                         <option value="ACTIVE">Hanya Aktif</option>
@@ -287,11 +293,17 @@
                     <div class="ml-grid-2">
                         <div>
                             <label style="display:block;font-size:11px;font-weight:700;color:#334155;margin-bottom:4px;">Kategori Seksi *</label>
-                            <select wire:model="formKategori" class="ml-select" style="width:100%;font-weight:600;">
-                                @foreach (\App\Models\Layanan::KATEGORI_OPTIONS as $kode => $lbl)
-                                    <option value="{{ $kode }}">{{ $lbl }}</option>
-                                @endforeach
-                            </select>
+                            @if ($this->isSeksiLocked())
+                                <div style="padding:8px 12px;border-radius:12px;border:1px solid #bae6fd;background:#e0f2fe;color:#075985;font-size:12px;font-weight:700;">
+                                    {{ \App\Models\Layanan::KATEGORI_OPTIONS[auth()->user()->seksi] ?? str_replace('_', ' ', auth()->user()->seksi ?? '') }}
+                                </div>
+                            @else
+                                <select wire:model="formKategori" class="ml-select" style="width:100%;font-weight:600;">
+                                    @foreach (\App\Models\Layanan::KATEGORI_OPTIONS as $kode => $lbl)
+                                        <option value="{{ $kode }}">{{ $lbl }}</option>
+                                    @endforeach
+                                </select>
+                            @endif
                         </div>
                         <div>
                             <label style="display:block;font-size:11px;font-weight:700;color:#334155;margin-bottom:4px;">Estimasi SLA *</label>

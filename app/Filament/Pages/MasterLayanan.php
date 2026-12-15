@@ -6,6 +6,7 @@ use App\Models\Layanan;
 use BackedEnum;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
+use Illuminate\Database\Eloquent\Builder;
 use Livewire\WithPagination;
 use Throwable;
 use UnitEnum;
@@ -73,10 +74,25 @@ class MasterLayanan extends Page
         );
     }
 
+    /**
+     * Membatasi query Master Layanan sesuai seksi khusus untuk role Operator Seksi.
+     */
+    public static function getScopedQuery(): Builder
+    {
+        $query = Layanan::query();
+        $user  = auth()->user();
+
+        if ($user && $user->isOperatorSeksiOnly() && ! empty($user->seksi)) {
+            $query->where('kategori_seksi', $user->seksi);
+        }
+
+        return $query;
+    }
+
     public static function getNavigationBadge(): ?string
     {
         try {
-            return (string) Layanan::where('is_active', true)->count();
+            return (string) static::getScopedQuery()->where('is_active', true)->count();
         } catch (Throwable) {
             return null;
         }
@@ -91,6 +107,12 @@ class MasterLayanan extends Page
     {
         $user = auth()->user();
         return (bool) ($user && ($user->isSuperAdmin() || $user->can('layanan.manage')));
+    }
+
+    public function isSeksiLocked(): bool
+    {
+        $user = auth()->user();
+        return (bool) ($user && $user->isOperatorSeksiOnly() && ! empty($user->seksi));
     }
 
     public function updatedSearch(): void
@@ -131,9 +153,9 @@ class MasterLayanan extends Page
 
     protected function getFilteredQuery()
     {
-        $query = Layanan::query()->orderBy('kategori_seksi')->orderBy('nama');
+        $query = static::getScopedQuery()->orderBy('kategori_seksi')->orderBy('nama');
 
-        if ($this->kategoriFilter !== 'ALL') {
+        if (! $this->isSeksiLocked() && $this->kategoriFilter !== 'ALL') {
             $query->where('kategori_seksi', $this->kategoriFilter);
         }
 
@@ -166,7 +188,7 @@ class MasterLayanan extends Page
             return null;
         }
 
-        return Layanan::find($this->viewRecordId);
+        return static::getScopedQuery()->find($this->viewRecordId);
     }
 
     public function toggleActive(int $id): void
@@ -176,7 +198,7 @@ class MasterLayanan extends Page
             return;
         }
 
-        $svc = Layanan::find($id);
+        $svc = static::getScopedQuery()->find($id);
         if (! $svc) {
             return;
         }
@@ -191,7 +213,12 @@ class MasterLayanan extends Page
 
     public function openViewModal(int $id): void
     {
-        $this->viewRecordId  = $id;
+        $svc = static::getScopedQuery()->find($id);
+        if (! $svc) {
+            return;
+        }
+
+        $this->viewRecordId  = $svc->id;
         $this->showViewModal = true;
     }
 
@@ -220,13 +247,13 @@ class MasterLayanan extends Page
         $this->formError = '';
 
         if ($id) {
-            $svc = Layanan::find($id);
+            $svc = static::getScopedQuery()->find($id);
             if (! $svc) {
                 return;
             }
 
             $this->editId       = $svc->id;
-            $this->formKategori = $svc->kategori_seksi;
+            $this->formKategori = $this->isSeksiLocked() ? (string) auth()->user()->seksi : $svc->kategori_seksi;
             $this->formSla      = $svc->estimasi_sla ?: '3 Hari Kerja';
             $this->formNama     = $svc->nama;
             $this->formBiaya    = $svc->biaya ?: 'Tanpa Biaya / Gratis';
@@ -263,7 +290,7 @@ class MasterLayanan extends Page
             }
         } else {
             $this->editId       = null;
-            $this->formKategori = 'SEKJEN';
+            $this->formKategori = $this->isSeksiLocked() ? (string) auth()->user()->seksi : 'SEKJEN';
             $this->formSla      = '3 Hari Kerja';
             $this->formNama     = '';
             $this->formBiaya    = 'Tanpa Biaya / Gratis';
@@ -383,7 +410,7 @@ class MasterLayanan extends Page
         }
 
         $payload = [
-            'kategori_seksi' => $this->formKategori,
+            'kategori_seksi' => $this->isSeksiLocked() ? (string) auth()->user()->seksi : $this->formKategori,
             'nama'           => $nama,
             'estimasi_sla'   => $sla,
             'biaya'          => $biaya,
@@ -394,7 +421,7 @@ class MasterLayanan extends Page
         ];
 
         if ($this->editId) {
-            $svc = Layanan::find($this->editId);
+            $svc = static::getScopedQuery()->find($this->editId);
             if ($svc) {
                 $svc->update($payload);
             }
@@ -414,7 +441,7 @@ class MasterLayanan extends Page
             return;
         }
 
-        $svc = Layanan::find($id);
+        $svc = static::getScopedQuery()->find($id);
         if (! $svc) {
             return;
         }
@@ -454,12 +481,12 @@ class MasterLayanan extends Page
 
         if ($this->deleteMode === 'bulk') {
             $ids = array_map('intval', $this->selectedIds);
-            $count = Layanan::whereIn('id', $ids)->delete();
+            $count = static::getScopedQuery()->whereIn('id', $ids)->delete();
             $this->selectedIds = [];
             $this->selectAll   = false;
             Notification::make()->title("{$count} layanan berhasil dihapus.")->success()->send();
         } elseif ($this->deleteTargetId) {
-            $svc = Layanan::find($this->deleteTargetId);
+            $svc = static::getScopedQuery()->find($this->deleteTargetId);
             if ($svc) {
                 $svc->delete();
                 $this->selectedIds = array_values(array_filter(

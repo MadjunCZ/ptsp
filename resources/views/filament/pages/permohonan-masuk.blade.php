@@ -439,18 +439,17 @@
                                 </div>
                                 <input type="file" wire:model="dokumenHasilUpload" accept=".pdf,.jpg,.jpeg,.png" class="pm-input" style="width:100%;" />
                                 <div wire:loading wire:target="dokumenHasilUpload" style="font-size:11px;font-weight:700;color:#047857;">
-                                    Mengunggah berkas tindak lanjut...
+                                    Mengunggah dokumen tindak lanjut...
                                 </div>
                                 @error('dokumenHasilUpload')
-                                    <span style="font-size:11px;font-weight:700;color:#be123c;">{{ $message }}</span>
+                                    <div style="font-size:11px;font-weight:700;color:#be123c;">{{ $message }}</div>
                                 @enderror
-
-                                @if ($dokumenHasilUpload || $detailResultName)
-                                    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 12px;border-radius:10px;background:#ecfdf5;border:1px solid #a7f3d0;">
-                                        <span style="font-weight:700;color:#064e3b;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
-                                            ✓ {{ $dokumenHasilUpload ? $dokumenHasilUpload->getClientOriginalName() : $detailResultName }}
+                                @if ($dokumenHasilUpload || ! empty($detailResultPath))
+                                    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;border-radius:10px;background:#ecfdf5;border:1px solid #a7f3d0;font-size:11px;">
+                                        <span style="font-weight:700;color:#065f46;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                                            ✓ {{ $dokumenHasilUpload ? $dokumenHasilUpload->getClientOriginalName() : ($detailResultName ?: basename((string) $detailResultPath)) }}
                                         </span>
-                                        <button type="button" wire:click="openResultPreview" class="pm-btn pm-btn-outline" style="color:#065f46;border-color:#6ee7b7;">
+                                        <button type="button" wire:click="openResultPreview" class="pm-btn pm-btn-outline" style="padding:4px 10px;border-color:#6ee7b7;color:#065f46;">
                                             Preview
                                         </button>
                                     </div>
@@ -464,16 +463,12 @@
                             </div>
                         @endif
 
-                        <div style="display:flex;justify-content:flex-end;gap:8px;">
+                        <div style="display:flex;justify-content:flex-end;gap:8px;padding-top:4px;">
                             <button type="button" wire:click="closeDetail" class="pm-btn pm-btn-outline">Tutup</button>
-                            <button type="button" wire:click="saveDetail" wire:loading.attr="disabled" class="pm-btn pm-btn-emerald">
+                            <button type="button" wire:click="saveDetail" wire:loading.attr="disabled" class="pm-btn pm-btn-emerald" style="padding:9px 18px;">
                                 Simpan Pembaruan
                             </button>
                         </div>
-                    </div>
-                @else
-                    <div style="display:flex;justify-content:flex-end;">
-                        <button type="button" wire:click="closeDetail" class="pm-btn pm-btn-outline">Tutup</button>
                     </div>
                 @endif
             </div>
@@ -483,38 +478,34 @@
     {{-- ==================== MODAL PREVIEW BERKAS ==================== --}}
     @if ($showPreviewModal)
         <div class="pm-modal-backdrop" style="z-index:70;">
-            <div class="pm-modal" style="max-width:820px;padding:0;overflow:hidden;">
-                <div style="padding:14px 18px;border-bottom:1px solid #e2e8f0;display:flex;justify-content:space-between;align-items:center;gap:10px;">
+            <div class="pm-modal" style="max-width:780px;display:flex;flex-direction:column;gap:14px;">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding-bottom:10px;border-bottom:1px solid #f1f5f9;">
                     <div style="min-width:0;">
-                        <h3 style="margin:0;font-size:14px;font-weight:800;color:#0f172a;">{{ $previewTitle }}</h3>
-                        <p style="margin:2px 0 0 0;font-size:11px;color:#64748b;">{{ $previewFilename }}</p>
+                        <h3 style="margin:0;font-size:15px;font-weight:800;color:#0f172a;">{{ $previewTitle }}</h3>
+                        <p style="margin:2px 0 0 0;font-size:11px;color:#64748b;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{{ $previewFilename }}</p>
                     </div>
-                    <div style="display:flex;gap:8px;align-items:center;">
-                        @if ($previewUrl !== '')
-                            <a href="{{ $previewUrl }}" target="_blank" class="pm-btn pm-btn-emerald">Buka Tab Baru</a>
-                        @endif
-                        <button type="button" wire:click="closePreview" class="pm-btn pm-btn-outline">✕</button>
-                    </div>
+                    <button type="button" wire:click="closePreview" class="pm-btn pm-btn-outline" style="padding:5px 9px;">✕</button>
                 </div>
-                <div style="padding:20px;background:#f1f5f9;min-height:360px;display:flex;align-items:center;justify-content:center;">
+
+                <div style="background:#f1f5f9;border-radius:16px;padding:16px;min-height:320px;display:flex;align-items:center;justify-content:center;">
                     @if ($previewMode === 'image' && $previewUrl !== '')
-                        <img src="{{ $previewUrl }}" alt="{{ $previewFilename }}" style="max-height:66vh;max-width:100%;border-radius:12px;background:#fff;box-shadow:0 4px 14px rgba(0,0,0,.1);" />
+                        <img src="{{ $previewUrl }}" alt="{{ $previewFilename }}" style="max-height:65vh;max-width:100%;border-radius:12px;border:1px solid #cbd5e1;background:#fff;" />
                     @elseif ($previewMode === 'pdf' && $previewUrl !== '')
-                        <iframe src="{{ $previewUrl }}" style="width:100%;height:65vh;border-radius:12px;border:1px solid #cbd5e1;background:#fff;"></iframe>
+                        <iframe src="{{ $previewUrl }}" style="width:100%;height:62vh;border-radius:12px;border:1px solid #cbd5e1;background:#fff;"></iframe>
                     @elseif ($previewMode === 'pending_pdf')
-                        <div style="background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:28px;max-width:420px;text-align:center;">
-                            <strong style="display:block;font-size:14px;color:#0f172a;">{{ $previewFilename }}</strong>
-                            <p style="font-size:12px;color:#64748b;margin:8px 0 0 0;">File PDF baru siap disimpan. Klik <strong>Simpan Pembaruan</strong> terlebih dahulu agar PDF tersimpan di server dan dapat dipratinjau penuh.</p>
+                        <div style="background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:24px;max-width:420px;text-align:center;font-size:12px;color:#475569;">
+                            <strong style="display:block;color:#0f172a;font-size:14px;margin-bottom:6px;">{{ $previewFilename }}</strong>
+                            Dokumen PDF siap disimpan. Klik <strong>Simpan Pembaruan</strong> untuk menyimpannya secara permanen agar dapat dilihat langsung.
+                        </div>
+                    @elseif ($previewMode === 'download' && $previewUrl !== '')
+                        <div style="background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:24px;text-align:center;font-size:12px;">
+                            <strong style="display:block;color:#0f172a;margin-bottom:10px;">{{ $previewFilename }}</strong>
+                            <a href="{{ $previewUrl }}" target="_blank" class="pm-btn pm-btn-emerald">Unduh Berkas</a>
                         </div>
                     @else
-                        <div style="background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:28px;max-width:440px;text-align:center;">
-                            <div style="width:52px;height:52px;border-radius:14px;background:#ffe4e6;color:#be123c;font-weight:800;display:flex;align-items:center;justify-content:center;margin:0 auto 12px auto;">
-                                {{ str_ends_with(strtolower($previewFilename), '.pdf') ? 'PDF' : 'FILE' }}
-                            </div>
-                            <strong style="display:block;font-size:14px;color:#0f172a;">{{ $previewFilename }}</strong>
-                            <p style="font-size:12px;color:#64748b;margin:8px 0 0 0;line-height:1.5;">
-                                Ini adalah berkas contoh bawaan hasil seeder (tidak memiliki file fisik di storage). Untuk berkas asli yang diunggah pemohon melalui formulir portal publik, isi PDF/gambar akan tampil langsung di sini.
-                            </p>
+                        <div style="background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:28px;max-width:420px;text-align:center;font-size:12px;color:#64748b;">
+                            <strong style="display:block;color:#0f172a;font-size:14px;margin-bottom:6px;">{{ $previewFilename }}</strong>
+                            Ini adalah berkas contoh bawaan (seeder). Untuk berkas PDF/gambar yang diunggah langsung dari portal publik atau panel admin, isi dokumen asli akan tampil langsung di sini.
                         </div>
                     @endif
                 </div>
@@ -527,7 +518,7 @@
         <div class="pm-modal-backdrop" style="z-index:75;">
             <div class="pm-modal" style="max-width:380px;text-align:center;">
                 <div style="width:46px;height:46px;border-radius:14px;background:#ffe4e6;color:#e11d48;font-size:20px;font-weight:800;display:flex;align-items:center;justify-content:center;margin:0 auto 12px auto;">!</div>
-                <h3 style="margin:0;font-size:16px;font-weight:800;color:#0f172a;">Hapus Permohonan?</h3>
+                <h3 style="margin:0;font-size:16px;font-weight:800;color:#0f172a;">Hapus Permohonan</h3>
                 <p style="margin:6px 0 18px 0;font-size:12px;color:#64748b;">
                     Yakin ingin menghapus data permohonan <strong>{{ $deleteTargetTicket }}</strong>? Tindakan ini tidak dapat dibatalkan.
                 </p>
@@ -542,19 +533,19 @@
     <script>
         function ptspCopyWaTemplate(btn) {
             const msg = btn.getAttribute('data-message') || '';
+            if (!msg) return;
             try {
                 const ta = document.createElement('textarea');
                 ta.value = msg;
                 ta.style.position = 'fixed';
                 ta.style.opacity = '0';
                 document.body.appendChild(ta);
-                ta.focus();
                 ta.select();
                 document.execCommand('copy');
                 document.body.removeChild(ta);
                 const oldText = btn.textContent;
                 btn.textContent = 'Tersalin ✓';
-                setTimeout(() => { btn.textContent = oldText; }, 2200);
+                setTimeout(() => { btn.textContent = oldText; }, 2000);
             } catch (e) {}
         }
     </script>

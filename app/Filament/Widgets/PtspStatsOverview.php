@@ -14,9 +14,11 @@ class PtspStatsOverview extends StatsOverviewWidget
     protected function getStats(): array
     {
         $base = Permohonan::query();
+        $layananQuery = Layanan::where('is_active', true);
         $user = auth()->user();
         if ($user && $user->isOperatorSeksiOnly() && ! empty($user->seksi)) {
             $base->whereHas('layanan', fn ($q) => $q->where('kategori_seksi', $user->seksi));
+            $layananQuery->where('kategori_seksi', $user->seksi);
         }
 
         $total     = (clone $base)->count();
@@ -27,7 +29,7 @@ class PtspStatsOverview extends StatsOverviewWidget
 
         return [
             Stat::make('Total Permohonan', $total)
-                ->description(Layanan::where('is_active', true)->count() . ' jenis layanan aktif')
+                ->description($layananQuery->count() . ' jenis layanan aktif')
                 ->color('primary'),
             Stat::make('Menunggu PTSP', $menunggu)
                 ->description($perbaikan . ' perlu perbaikan')

@@ -1450,6 +1450,7 @@ use App\Models\Layanan;
 use BackedEnum;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
+use Illuminate\Database\Eloquent\Builder;
 use Livewire\WithPagination;
 use Throwable;
 use UnitEnum;
@@ -1517,10 +1518,25 @@ class MasterLayanan extends Page
         );
     }
 
+    /**
+     * Membatasi query Master Layanan sesuai seksi khusus untuk role Operator Seksi.
+     */
+    public static function getScopedQuery(): Builder
+    {
+        $query = Layanan::query();
+        $user  = auth()->user();
+
+        if ($user && $user->isOperatorSeksiOnly() && ! empty($user->seksi)) {
+            $query->where('kategori_seksi', $user->seksi);
+        }
+
+        return $query;
+    }
+
     public static function getNavigationBadge(): ?string
     {
         try {
-            return (string) Layanan::where('is_active', true)->count();
+            return (string) static::getScopedQuery()->where('is_active', true)->count();
         } catch (Throwable) {
             return null;
         }
@@ -1535,6 +1551,12 @@ class MasterLayanan extends Page
     {
         $user = auth()->user();
         return (bool) ($user && ($user->isSuperAdmin() || $user->can('layanan.manage')));
+    }
+
+    public function isSeksiLocked(): bool
+    {
+        $user = auth()->user();
+        return (bool) ($user && $user->isOperatorSeksiOnly() && ! empty($user->seksi));
     }
 
     public function updatedSearch(): void
@@ -1575,9 +1597,9 @@ class MasterLayanan extends Page
 
     protected function getFilteredQuery()
     {
-        $query = Layanan::query()->orderBy('kategori_seksi')->orderBy('nama');
+        $query = static::getScopedQuery()->orderBy('kategori_seksi')->orderBy('nama');
 
-        if ($this->kategoriFilter !== 'ALL') {
+        if (! $this->isSeksiLocked() && $this->kategoriFilter !== 'ALL') {
             $query->where('kategori_seksi', $this->kategoriFilter);
         }
 
@@ -1610,7 +1632,7 @@ class MasterLayanan extends Page
             return null;
         }
 
-        return Layanan::find($this->viewRecordId);
+        return static::getScopedQuery()->find($this->viewRecordId);
     }
 
     public function toggleActive(int $id): void
@@ -1620,7 +1642,7 @@ class MasterLayanan extends Page
             return;
         }
 
-        $svc = Layanan::find($id);
+        $svc = static::getScopedQuery()->find($id);
         if (! $svc) {
             return;
         }
@@ -1635,7 +1657,12 @@ class MasterLayanan extends Page
 
     public function openViewModal(int $id): void
     {
-        $this->viewRecordId  = $id;
+        $svc = static::getScopedQuery()->find($id);
+        if (! $svc) {
+            return;
+        }
+
+        $this->viewRecordId  = $svc->id;
         $this->showViewModal = true;
     }
 
@@ -1664,13 +1691,13 @@ class MasterLayanan extends Page
         $this->formError = '';
 
         if ($id) {
-            $svc = Layanan::find($id);
+            $svc = static::getScopedQuery()->find($id);
             if (! $svc) {
                 return;
             }
 
             $this->editId       = $svc->id;
-            $this->formKategori = $svc->kategori_seksi;
+            $this->formKategori = $this->isSeksiLocked() ? (string) auth()->user()->seksi : $svc->kategori_seksi;
             $this->formSla      = $svc->estimasi_sla ?: '3 Hari Kerja';
             $this->formNama     = $svc->nama;
             $this->formBiaya    = $svc->biaya ?: 'Tanpa Biaya / Gratis';
@@ -1707,7 +1734,7 @@ class MasterLayanan extends Page
             }
         } else {
             $this->editId       = null;
-            $this->formKategori = 'SEKJEN';
+            $this->formKategori = $this->isSeksiLocked() ? (string) auth()->user()->seksi : 'SEKJEN';
             $this->formSla      = '3 Hari Kerja';
             $this->formNama     = '';
             $this->formBiaya    = 'Tanpa Biaya / Gratis';
@@ -1827,7 +1854,7 @@ class MasterLayanan extends Page
         }
 
         $payload = [
-            'kategori_seksi' => $this->formKategori,
+            'kategori_seksi' => $this->isSeksiLocked() ? (string) auth()->user()->seksi : $this->formKategori,
             'nama'           => $nama,
             'estimasi_sla'   => $sla,
             'biaya'          => $biaya,
@@ -1838,7 +1865,7 @@ class MasterLayanan extends Page
         ];
 
         if ($this->editId) {
-            $svc = Layanan::find($this->editId);
+            $svc = static::getScopedQuery()->find($this->editId);
             if ($svc) {
                 $svc->update($payload);
             }
@@ -1858,7 +1885,7 @@ class MasterLayanan extends Page
             return;
         }
 
-        $svc = Layanan::find($id);
+        $svc = static::getScopedQuery()->find($id);
         if (! $svc) {
             return;
         }
@@ -1898,12 +1925,12 @@ class MasterLayanan extends Page
 
         if ($this->deleteMode === 'bulk') {
             $ids = array_map('intval', $this->selectedIds);
-            $count = Layanan::whereIn('id', $ids)->delete();
+            $count = static::getScopedQuery()->whereIn('id', $ids)->delete();
             $this->selectedIds = [];
             $this->selectAll   = false;
             Notification::make()->title("{$count} layanan berhasil dihapus.")->success()->send();
         } elseif ($this->deleteTargetId) {
-            $svc = Layanan::find($this->deleteTargetId);
+            $svc = static::getScopedQuery()->find($this->deleteTargetId);
             if ($svc) {
                 $svc->delete();
                 $this->selectedIds = array_values(array_filter(
@@ -2008,12 +2035,18 @@ $files['resources/views/filament/pages/master-layanan.blade.php'] = <<<'FILE_CON
                     />
                 </div>
                 <div style="display:flex;flex-wrap:wrap;gap:8px;align-items:center;">
-                    <select wire:model.live="kategoriFilter" class="ml-select" style="font-weight:600;">
-                        <option value="ALL">Semua Kategori</option>
-                        @foreach (\App\Models\Layanan::KATEGORI_OPTIONS as $kode => $lbl)
-                            <option value="{{ $kode }}">{{ str_replace('_', ' ', $kode) }}</option>
-                        @endforeach
-                    </select>
+                    @if (! $this->isSeksiLocked())
+                        <select wire:model.live="kategoriFilter" class="ml-select" style="font-weight:600;">
+                            <option value="ALL">Semua Kategori</option>
+                            @foreach (\App\Models\Layanan::KATEGORI_OPTIONS as $kode => $lbl)
+                                <option value="{{ $kode }}">{{ str_replace('_', ' ', $kode) }}</option>
+                            @endforeach
+                        </select>
+                    @else
+                        <span class="ml-badge" style="background:#e0f2fe;color:#075985;border-color:#bae6fd;padding:6px 10px;">
+                            Seksi: {{ str_replace('_', ' ', auth()->user()->seksi ?? '') }}
+                        </span>
+                    @endif
                     <select wire:model.live="activeFilter" class="ml-select" style="font-weight:600;">
                         <option value="ALL">Semua Publikasi</option>
                         <option value="ACTIVE">Hanya Aktif</option>
@@ -2209,11 +2242,17 @@ $files['resources/views/filament/pages/master-layanan.blade.php'] = <<<'FILE_CON
                     <div class="ml-grid-2">
                         <div>
                             <label style="display:block;font-size:11px;font-weight:700;color:#334155;margin-bottom:4px;">Kategori Seksi *</label>
-                            <select wire:model="formKategori" class="ml-select" style="width:100%;font-weight:600;">
-                                @foreach (\App\Models\Layanan::KATEGORI_OPTIONS as $kode => $lbl)
-                                    <option value="{{ $kode }}">{{ $lbl }}</option>
-                                @endforeach
-                            </select>
+                            @if ($this->isSeksiLocked())
+                                <div style="padding:8px 12px;border-radius:12px;border:1px solid #bae6fd;background:#e0f2fe;color:#075985;font-size:12px;font-weight:700;">
+                                    {{ \App\Models\Layanan::KATEGORI_OPTIONS[auth()->user()->seksi] ?? str_replace('_', ' ', auth()->user()->seksi ?? '') }}
+                                </div>
+                            @else
+                                <select wire:model="formKategori" class="ml-select" style="width:100%;font-weight:600;">
+                                    @foreach (\App\Models\Layanan::KATEGORI_OPTIONS as $kode => $lbl)
+                                        <option value="{{ $kode }}">{{ $lbl }}</option>
+                                    @endforeach
+                                </select>
+                            @endif
                         </div>
                         <div>
                             <label style="display:block;font-size:11px;font-weight:700;color:#334155;margin-bottom:4px;">Estimasi SLA *</label>
@@ -3295,18 +3334,17 @@ $files['resources/views/filament/pages/permohonan-masuk.blade.php'] = <<<'FILE_C
                                 </div>
                                 <input type="file" wire:model="dokumenHasilUpload" accept=".pdf,.jpg,.jpeg,.png" class="pm-input" style="width:100%;" />
                                 <div wire:loading wire:target="dokumenHasilUpload" style="font-size:11px;font-weight:700;color:#047857;">
-                                    Mengunggah berkas tindak lanjut...
+                                    Mengunggah dokumen tindak lanjut...
                                 </div>
                                 @error('dokumenHasilUpload')
-                                    <span style="font-size:11px;font-weight:700;color:#be123c;">{{ $message }}</span>
+                                    <div style="font-size:11px;font-weight:700;color:#be123c;">{{ $message }}</div>
                                 @enderror
-
-                                @if ($dokumenHasilUpload || $detailResultName)
-                                    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 12px;border-radius:10px;background:#ecfdf5;border:1px solid #a7f3d0;">
-                                        <span style="font-weight:700;color:#064e3b;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
-                                            ✓ {{ $dokumenHasilUpload ? $dokumenHasilUpload->getClientOriginalName() : $detailResultName }}
+                                @if ($dokumenHasilUpload || ! empty($detailResultPath))
+                                    <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 12px;border-radius:10px;background:#ecfdf5;border:1px solid #a7f3d0;font-size:11px;">
+                                        <span style="font-weight:700;color:#065f46;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">
+                                            ✓ {{ $dokumenHasilUpload ? $dokumenHasilUpload->getClientOriginalName() : ($detailResultName ?: basename((string) $detailResultPath)) }}
                                         </span>
-                                        <button type="button" wire:click="openResultPreview" class="pm-btn pm-btn-outline" style="color:#065f46;border-color:#6ee7b7;">
+                                        <button type="button" wire:click="openResultPreview" class="pm-btn pm-btn-outline" style="padding:4px 10px;border-color:#6ee7b7;color:#065f46;">
                                             Preview
                                         </button>
                                     </div>
@@ -3320,16 +3358,12 @@ $files['resources/views/filament/pages/permohonan-masuk.blade.php'] = <<<'FILE_C
                             </div>
                         @endif
 
-                        <div style="display:flex;justify-content:flex-end;gap:8px;">
+                        <div style="display:flex;justify-content:flex-end;gap:8px;padding-top:4px;">
                             <button type="button" wire:click="closeDetail" class="pm-btn pm-btn-outline">Tutup</button>
-                            <button type="button" wire:click="saveDetail" wire:loading.attr="disabled" class="pm-btn pm-btn-emerald">
+                            <button type="button" wire:click="saveDetail" wire:loading.attr="disabled" class="pm-btn pm-btn-emerald" style="padding:9px 18px;">
                                 Simpan Pembaruan
                             </button>
                         </div>
-                    </div>
-                @else
-                    <div style="display:flex;justify-content:flex-end;">
-                        <button type="button" wire:click="closeDetail" class="pm-btn pm-btn-outline">Tutup</button>
                     </div>
                 @endif
             </div>
@@ -3339,38 +3373,34 @@ $files['resources/views/filament/pages/permohonan-masuk.blade.php'] = <<<'FILE_C
     {{-- ==================== MODAL PREVIEW BERKAS ==================== --}}
     @if ($showPreviewModal)
         <div class="pm-modal-backdrop" style="z-index:70;">
-            <div class="pm-modal" style="max-width:820px;padding:0;overflow:hidden;">
-                <div style="padding:14px 18px;border-bottom:1px solid #e2e8f0;display:flex;justify-content:space-between;align-items:center;gap:10px;">
+            <div class="pm-modal" style="max-width:780px;display:flex;flex-direction:column;gap:14px;">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;padding-bottom:10px;border-bottom:1px solid #f1f5f9;">
                     <div style="min-width:0;">
-                        <h3 style="margin:0;font-size:14px;font-weight:800;color:#0f172a;">{{ $previewTitle }}</h3>
-                        <p style="margin:2px 0 0 0;font-size:11px;color:#64748b;">{{ $previewFilename }}</p>
+                        <h3 style="margin:0;font-size:15px;font-weight:800;color:#0f172a;">{{ $previewTitle }}</h3>
+                        <p style="margin:2px 0 0 0;font-size:11px;color:#64748b;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">{{ $previewFilename }}</p>
                     </div>
-                    <div style="display:flex;gap:8px;align-items:center;">
-                        @if ($previewUrl !== '')
-                            <a href="{{ $previewUrl }}" target="_blank" class="pm-btn pm-btn-emerald">Buka Tab Baru</a>
-                        @endif
-                        <button type="button" wire:click="closePreview" class="pm-btn pm-btn-outline">✕</button>
-                    </div>
+                    <button type="button" wire:click="closePreview" class="pm-btn pm-btn-outline" style="padding:5px 9px;">✕</button>
                 </div>
-                <div style="padding:20px;background:#f1f5f9;min-height:360px;display:flex;align-items:center;justify-content:center;">
+
+                <div style="background:#f1f5f9;border-radius:16px;padding:16px;min-height:320px;display:flex;align-items:center;justify-content:center;">
                     @if ($previewMode === 'image' && $previewUrl !== '')
-                        <img src="{{ $previewUrl }}" alt="{{ $previewFilename }}" style="max-height:66vh;max-width:100%;border-radius:12px;background:#fff;box-shadow:0 4px 14px rgba(0,0,0,.1);" />
+                        <img src="{{ $previewUrl }}" alt="{{ $previewFilename }}" style="max-height:65vh;max-width:100%;border-radius:12px;border:1px solid #cbd5e1;background:#fff;" />
                     @elseif ($previewMode === 'pdf' && $previewUrl !== '')
-                        <iframe src="{{ $previewUrl }}" style="width:100%;height:65vh;border-radius:12px;border:1px solid #cbd5e1;background:#fff;"></iframe>
+                        <iframe src="{{ $previewUrl }}" style="width:100%;height:62vh;border-radius:12px;border:1px solid #cbd5e1;background:#fff;"></iframe>
                     @elseif ($previewMode === 'pending_pdf')
-                        <div style="background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:28px;max-width:420px;text-align:center;">
-                            <strong style="display:block;font-size:14px;color:#0f172a;">{{ $previewFilename }}</strong>
-                            <p style="font-size:12px;color:#64748b;margin:8px 0 0 0;">File PDF baru siap disimpan. Klik <strong>Simpan Pembaruan</strong> terlebih dahulu agar PDF tersimpan di server dan dapat dipratinjau penuh.</p>
+                        <div style="background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:24px;max-width:420px;text-align:center;font-size:12px;color:#475569;">
+                            <strong style="display:block;color:#0f172a;font-size:14px;margin-bottom:6px;">{{ $previewFilename }}</strong>
+                            Dokumen PDF siap disimpan. Klik <strong>Simpan Pembaruan</strong> untuk menyimpannya secara permanen agar dapat dilihat langsung.
+                        </div>
+                    @elseif ($previewMode === 'download' && $previewUrl !== '')
+                        <div style="background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:24px;text-align:center;font-size:12px;">
+                            <strong style="display:block;color:#0f172a;margin-bottom:10px;">{{ $previewFilename }}</strong>
+                            <a href="{{ $previewUrl }}" target="_blank" class="pm-btn pm-btn-emerald">Unduh Berkas</a>
                         </div>
                     @else
-                        <div style="background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:28px;max-width:440px;text-align:center;">
-                            <div style="width:52px;height:52px;border-radius:14px;background:#ffe4e6;color:#be123c;font-weight:800;display:flex;align-items:center;justify-content:center;margin:0 auto 12px auto;">
-                                {{ str_ends_with(strtolower($previewFilename), '.pdf') ? 'PDF' : 'FILE' }}
-                            </div>
-                            <strong style="display:block;font-size:14px;color:#0f172a;">{{ $previewFilename }}</strong>
-                            <p style="font-size:12px;color:#64748b;margin:8px 0 0 0;line-height:1.5;">
-                                Ini adalah berkas contoh bawaan hasil seeder (tidak memiliki file fisik di storage). Untuk berkas asli yang diunggah pemohon melalui formulir portal publik, isi PDF/gambar akan tampil langsung di sini.
-                            </p>
+                        <div style="background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:28px;max-width:420px;text-align:center;font-size:12px;color:#64748b;">
+                            <strong style="display:block;color:#0f172a;font-size:14px;margin-bottom:6px;">{{ $previewFilename }}</strong>
+                            Ini adalah berkas contoh bawaan (seeder). Untuk berkas PDF/gambar yang diunggah langsung dari portal publik atau panel admin, isi dokumen asli akan tampil langsung di sini.
                         </div>
                     @endif
                 </div>
@@ -3383,7 +3413,7 @@ $files['resources/views/filament/pages/permohonan-masuk.blade.php'] = <<<'FILE_C
         <div class="pm-modal-backdrop" style="z-index:75;">
             <div class="pm-modal" style="max-width:380px;text-align:center;">
                 <div style="width:46px;height:46px;border-radius:14px;background:#ffe4e6;color:#e11d48;font-size:20px;font-weight:800;display:flex;align-items:center;justify-content:center;margin:0 auto 12px auto;">!</div>
-                <h3 style="margin:0;font-size:16px;font-weight:800;color:#0f172a;">Hapus Permohonan?</h3>
+                <h3 style="margin:0;font-size:16px;font-weight:800;color:#0f172a;">Hapus Permohonan</h3>
                 <p style="margin:6px 0 18px 0;font-size:12px;color:#64748b;">
                     Yakin ingin menghapus data permohonan <strong>{{ $deleteTargetTicket }}</strong>? Tindakan ini tidak dapat dibatalkan.
                 </p>
@@ -3398,182 +3428,26 @@ $files['resources/views/filament/pages/permohonan-masuk.blade.php'] = <<<'FILE_C
     <script>
         function ptspCopyWaTemplate(btn) {
             const msg = btn.getAttribute('data-message') || '';
+            if (!msg) return;
             try {
                 const ta = document.createElement('textarea');
                 ta.value = msg;
                 ta.style.position = 'fixed';
                 ta.style.opacity = '0';
                 document.body.appendChild(ta);
-                ta.focus();
                 ta.select();
                 document.execCommand('copy');
                 document.body.removeChild(ta);
                 const oldText = btn.textContent;
                 btn.textContent = 'Tersalin ✓';
-                setTimeout(() => { btn.textContent = oldText; }, 2200);
+                setTimeout(() => { btn.textContent = oldText; }, 2000);
             } catch (e) {}
         }
     </script>
 </x-filament-panels::page>
 FILE_CONTENT;
 
-$files['app/Filament/Resources/UserResource.php'] = <<<'FILE_CONTENT'
-<?php
-
-namespace App\Filament\Resources;
-
-use App\Filament\Resources\UserResource\Pages;
-use App\Models\Layanan;
-use App\Models\User;
-use BackedEnum;
-use Filament\Actions\DeleteAction;
-use Filament\Actions\EditAction;
-use Filament\Forms\Components\Select;
-use Filament\Forms\Components\TextInput;
-use Filament\Forms\Components\Toggle;
-use Filament\Resources\Resource;
-use Filament\Schemas\Components\Section;
-use Filament\Schemas\Schema;
-use Filament\Tables\Columns\TextColumn;
-use Filament\Tables\Columns\ToggleColumn;
-use Filament\Tables\Table;
-use Illuminate\Support\Facades\Hash;
-use UnitEnum;
-
-class UserResource extends Resource
-{
-    protected static ?string $model = User::class;
-    protected static string|BackedEnum|null $navigationIcon = 'heroicon-o-users';
-    protected static string|UnitEnum|null $navigationGroup = 'Pengaturan & Akses';
-    protected static ?string $navigationLabel = 'Manajemen User';
-    protected static ?int $navigationSort = 4;
-
-    public static function canViewAny(): bool
-    {
-        $user = auth()->user();
-        return $user && ($user->isSuperAdmin() || $user->can('user.manage'));
-    }
-
-    public static function getNavigationBadge(): ?string
-    {
-        return (string) User::count();
-    }
-
-    public static function form(Schema $schema): Schema
-    {
-        return $schema->components([
-            Section::make('Data Akun Petugas & Penugasan Role')
-                ->columns(2)
-                ->schema([
-                    TextInput::make('name')->label('Nama Lengkap')->required(),
-                    TextInput::make('username')->label('Username / NIP')->unique(ignoreRecord: true),
-                    TextInput::make('email')->label('Email')->email()->required()->unique(ignoreRecord: true),
-                    Select::make('seksi')
-                        ->label('Unit / Seksi')
-                        ->options(Layanan::KATEGORI_OPTIONS)
-                        ->default('SEKJEN')
-                        ->required(),
-                    Select::make('roles')
-                        ->label('Role Akses (Super Admin / PTSP / Operator Seksi / Pimpinan)')
-                        ->relationship('roles', 'name')
-                        ->multiple()
-                        ->preload()
-                        ->required(),
-                    TextInput::make('password')
-                        ->label('Kata Sandi')
-                        ->password()
-                        ->dehydrateStateUsing(fn (?string $state): ?string => filled($state) ? Hash::make($state) : null)
-                        ->dehydrated(fn (?string $state): bool => filled($state))
-                        ->required(fn (string $operation): bool => $operation === 'create'),
-                    Toggle::make('is_active')
-                        ->label('Akun Aktif')
-                        ->default(true),
-                ]),
-        ]);
-    }
-
-    public static function table(Table $table): Table
-    {
-        return $table
-            ->columns([
-                TextColumn::make('name')->label('Nama Petugas')->weight('bold')->searchable(),
-                TextColumn::make('email')->searchable(),
-                TextColumn::make('seksi')->label('Unit / Seksi')->badge(),
-                TextColumn::make('roles.name')->label('Role')->badge()->color('success'),
-                ToggleColumn::make('is_active')->label('Aktif'),
-            ])
-            ->recordActions([
-                EditAction::make(),
-                DeleteAction::make(),
-            ]);
-    }
-
-    public static function getPages(): array
-    {
-        return [
-            'index'  => Pages\ListUsers::route('/'),
-            'create' => Pages\CreateUser::route('/create'),
-            'edit'   => Pages\EditUser::route('/{record}/edit'),
-        ];
-    }
-}
-FILE_CONTENT;
-
-$files['app/Filament/Resources/UserResource/Pages/ListUsers.php'] = <<<'FILE_CONTENT'
-<?php
-
-namespace App\Filament\Resources\UserResource\Pages;
-
-use App\Filament\Resources\UserResource;
-use Filament\Actions\CreateAction;
-use Filament\Resources\Pages\ListRecords;
-
-class ListUsers extends ListRecords
-{
-    protected static string $resource = UserResource::class;
-
-    protected function getHeaderActions(): array
-    {
-        return [CreateAction::make()];
-    }
-}
-FILE_CONTENT;
-
-$files['app/Filament/Resources/UserResource/Pages/CreateUser.php'] = <<<'FILE_CONTENT'
-<?php
-
-namespace App\Filament\Resources\UserResource\Pages;
-
-use App\Filament\Resources\UserResource;
-use Filament\Resources\Pages\CreateRecord;
-
-class CreateUser extends CreateRecord
-{
-    protected static string $resource = UserResource::class;
-}
-FILE_CONTENT;
-
-$files['app/Filament/Resources/UserResource/Pages/EditUser.php'] = <<<'FILE_CONTENT'
-<?php
-
-namespace App\Filament\Resources\UserResource\Pages;
-
-use App\Filament\Resources\UserResource;
-use Filament\Actions\DeleteAction;
-use Filament\Resources\Pages\EditRecord;
-
-class EditUser extends EditRecord
-{
-    protected static string $resource = UserResource::class;
-
-    protected function getHeaderActions(): array
-    {
-        return [DeleteAction::make()];
-    }
-}
-FILE_CONTENT;
-
-// MENU 4: LAPORAN & STATISTIK (FILAMENT v5 CUSTOM PAGE)
+// MENU 4: LAPORAN & STATISTIK (FILAMENT v5 CUSTOM PAGE — SESUAI TEMPLATE)
 $files['app/Filament/Pages/LaporanStatistik.php'] = <<<'FILE_CONTENT'
 <?php
 
@@ -3592,7 +3466,7 @@ class LaporanStatistik extends Page
     protected static string|BackedEnum|null $navigationIcon = 'heroicon-o-chart-bar';
     protected static string|UnitEnum|null $navigationGroup = 'PTSP Kemenag Nganjuk';
     protected static ?string $navigationLabel = 'Laporan & Statistik';
-    protected static ?string $title = 'Laporan & Statistik Layanan';
+    protected static ?string $title = 'Laporan & Statistik';
     protected static ?int $navigationSort = 3;
 
     protected string $view = 'filament.pages.laporan-statistik';
@@ -3600,12 +3474,35 @@ class LaporanStatistik extends Page
     public string $timePreset = 'ALL';
     public string $seksiFilter = 'ALL';
     public string $statusFilter = 'ALL';
+    public string $startDate = '';
+    public string $endDate = '';
     public string $distTab = 'seksi';
 
     public static function canAccess(): bool
     {
         $user = auth()->user();
         return $user && ($user->isSuperAdmin() || $user->can('laporan.view'));
+    }
+
+    public function canExport(): bool
+    {
+        $user = auth()->user();
+        return (bool) ($user && ($user->isSuperAdmin() || $user->can('laporan.export')));
+    }
+
+    public function isSeksiLocked(): bool
+    {
+        $user = auth()->user();
+        return (bool) ($user && $user->isOperatorSeksiOnly());
+    }
+
+    public function resetFilters(): void
+    {
+        $this->timePreset   = 'ALL';
+        $this->seksiFilter  = 'ALL';
+        $this->statusFilter = 'ALL';
+        $this->startDate    = '';
+        $this->endDate      = '';
     }
 
     protected function getFilteredQuery(): Builder
@@ -3626,9 +3523,18 @@ class LaporanStatistik extends Page
         if ($this->timePreset === 'TODAY') {
             $query->whereDate('created_at', today());
         } elseif ($this->timePreset === '7D') {
-            $query->where('created_at', '>=', now()->subDays(7));
+            $query->where('created_at', '>=', now()->subDays(7)->startOfDay());
+        } elseif ($this->timePreset === '14D') {
+            $query->where('created_at', '>=', now()->subDays(14)->startOfDay());
         } elseif ($this->timePreset === '30D') {
-            $query->where('created_at', '>=', now()->subDays(30));
+            $query->where('created_at', '>=', now()->subDays(30)->startOfDay());
+        } elseif ($this->timePreset === 'CUSTOM') {
+            if ($this->startDate !== '') {
+                $query->whereDate('created_at', '>=', $this->startDate);
+            }
+            if ($this->endDate !== '') {
+                $query->whereDate('created_at', '<=', $this->endDate);
+            }
         }
 
         return $query;
@@ -3636,18 +3542,34 @@ class LaporanStatistik extends Page
 
     public function getReportDataProperty(): array
     {
-        $apps = $this->getFilteredQuery()->orderBy('created_at')->get();
-        $total = $apps->count();
-        $selesai = $apps->where('status', Permohonan::STATUS_SELESAI)->count();
+        $apps      = $this->getFilteredQuery()->orderBy('created_at')->get();
+        $total     = $apps->count();
+        $menunggu  = $apps->where('status', Permohonan::STATUS_MENUNGGU)->count();
+        $diterima  = $apps->where('status', Permohonan::STATUS_DITERIMA)->count();
+        $proses    = $apps->where('status', Permohonan::STATUS_PROSES)->count();
+        $selesai   = $apps->where('status', Permohonan::STATUS_SELESAI)->count();
         $perbaikan = $apps->where('status', Permohonan::STATUS_PERBAIKAN)->count();
-        $aktif = $total - $selesai - $perbaikan;
+        $aktif     = $total - $selesai - $perbaikan;
 
-        $byDate = $apps->groupBy(fn ($a) => $a->created_at->format('Y-m-d'))->map->count()->toArray();
+        $statusBreakdown = [
+            ['key' => Permohonan::STATUS_MENUNGGU,  'label' => 'Menunggu PTSP',  'color' => '#f59e0b', 'count' => $menunggu],
+            ['key' => Permohonan::STATUS_DITERIMA,  'label' => 'Diterima PTSP',  'color' => '#0ea5e9', 'count' => $diterima],
+            ['key' => Permohonan::STATUS_PROSES,    'label' => 'Dalam Proses',   'color' => '#6366f1', 'count' => $proses],
+            ['key' => Permohonan::STATUS_SELESAI,   'label' => 'Ditindaklanjuti','color' => '#10b981', 'count' => $selesai],
+            ['key' => Permohonan::STATUS_PERBAIKAN, 'label' => 'Perbaikan',      'color' => '#f43f5e', 'count' => $perbaikan],
+        ];
+
+        $byDate = $apps
+            ->groupBy(fn ($a) => $a->created_at->format('Y-m-d'))
+            ->map->count()
+            ->sortKeys()
+            ->toArray();
 
         $bySeksi = [];
         foreach (array_keys(Layanan::KATEGORI_OPTIONS) as $kode) {
-            $subset = $apps->filter(fn ($a) => ($a->layanan->kategori_seksi ?? '') === $kode);
+            $subset    = $apps->filter(fn ($a) => ($a->layanan->kategori_seksi ?? '') === $kode);
             $bySeksi[] = [
+                'kode'    => $kode,
                 'label'   => str_replace('_', ' ', $kode),
                 'total'   => $subset->count(),
                 'selesai' => $subset->where('status', Permohonan::STATUS_SELESAI)->count(),
@@ -3656,23 +3578,43 @@ class LaporanStatistik extends Page
         usort($bySeksi, fn ($a, $b) => $b['total'] <=> $a['total']);
 
         $byLayanan = $apps->groupBy(fn ($a) => $a->layanan->nama ?? 'Lainnya')
-            ->map(fn ($items, $nama) => [
-                'nama'      => $nama,
-                'seksi'     => str_replace('_', ' ', $items->first()->layanan->kategori_seksi ?? 'SEKJEN'),
-                'total'     => $items->count(),
-                'selesai'   => $items->where('status', Permohonan::STATUS_SELESAI)->count(),
-                'perbaikan' => $items->where('status', Permohonan::STATUS_PERBAIKAN)->count(),
-            ])
+            ->map(function ($items, $nama) {
+                $kode      = $items->first()->layanan->kategori_seksi ?? 'SEKJEN';
+                $selesai   = $items->where('status', Permohonan::STATUS_SELESAI)->count();
+                $perbaikan = $items->where('status', Permohonan::STATUS_PERBAIKAN)->count();
+                $totalRow  = $items->count();
+
+                return [
+                    'nama'      => $nama,
+                    'kode'      => $kode,
+                    'seksi'     => str_replace('_', ' ', $kode),
+                    'total'     => $totalRow,
+                    'selesai'   => $selesai,
+                    'proses'    => $totalRow - $selesai - $perbaikan,
+                    'perbaikan' => $perbaikan,
+                ];
+            })
             ->sortByDesc('total')
             ->values()
             ->toArray();
 
-        return compact('total', 'selesai', 'aktif', 'perbaikan', 'byDate', 'bySeksi', 'byLayanan');
+        return compact(
+            'total',
+            'selesai',
+            'aktif',
+            'perbaikan',
+            'statusBreakdown',
+            'byDate',
+            'bySeksi',
+            'byLayanan'
+        );
     }
 
     public function exportCsv(): StreamedResponse
     {
-        $rows = $this->getFilteredQuery()->latest()->get();
+        abort_unless($this->canExport(), 403);
+
+        $rows     = $this->getFilteredQuery()->latest()->get();
         $filename = 'Laporan_PTSP_Nganjuk_' . now()->format('Y-m-d') . '.csv';
 
         return response()->streamDownload(function () use ($rows) {
@@ -3681,7 +3623,7 @@ class LaporanStatistik extends Page
             foreach ($rows as $r) {
                 fputcsv($out, [
                     $r->no_tiket,
-                    $r->created_at->format('d M Y H:i'),
+                    $r->created_at->format('d M Y, H:i') . ' WIB',
                     $r->nama_lengkap,
                     $r->no_wa,
                     $r->seksi_label,
@@ -3690,7 +3632,7 @@ class LaporanStatistik extends Page
                 ]);
             }
             fclose($out);
-        }, $filename, ['Content-Type' => 'text/csv']);
+        }, $filename, ['Content-Type' => 'text/csv; charset=UTF-8']);
     }
 }
 FILE_CONTENT;
@@ -3698,118 +3640,332 @@ FILE_CONTENT;
 $files['resources/views/filament/pages/laporan-statistik.blade.php'] = <<<'FILE_CONTENT'
 <x-filament-panels::page>
     @php
-        $r = $this->reportData;
-        $maxSeksi = max(1, ...array_map(fn ($x) => $x['total'], $r['bySeksi'] ?: [['total' => 1]]));
-        $maxLayanan = max(1, ...array_map(fn ($x) => $x['total'], $r['byLayanan'] ?: [['total' => 1]]));
+        $r = $this->reportData ?? [];
+        $total = $r['total'] ?? 0;
+        $bySeksi = $r['bySeksi'] ?? [];
+        $byLayanan = $r['byLayanan'] ?? [];
+        $byDate = $r['byDate'] ?? [];
+        $statusBreakdown = $r['statusBreakdown'] ?? [];
+        $maxSeksi = max(1, ...array_map(fn ($x) => $x['total'], $bySeksi ?: [['total' => 1]]));
+        $maxLayanan = max(1, ...array_map(fn ($x) => $x['total'], $byLayanan ?: [['total' => 1]]));
+
+        $seksiColors = [
+            'SEKJEN'          => 'background:#f1f5f9;color:#334155;border-color:#e2e8f0;',
+            'BIMAS_ISLAM'     => 'background:#d1fae5;color:#065f46;border-color:#a7f3d0;',
+            'PENDMA'          => 'background:#e0f2fe;color:#075985;border-color:#bae6fd;',
+            'PAIS'            => 'background:#fef3c7;color:#92400e;border-color:#fde68a;',
+            'PD_PONTREN'      => 'background:#ede9fe;color:#5b21b6;border-color:#ddd6fe;',
+            'LAYANAN_KRISTEN' => 'background:#ffe4e6;color:#9f1239;border-color:#fecdd3;',
+            'LAYANAN_KATOLIK' => 'background:#fce7f3;color:#9d174d;border-color:#fbcfe8;',
+        ];
+
+        // Kalkulasi Grafik Tren Harian (SVG Bar Chart)
+        $dateKeys = array_keys($byDate);
+        $maxDateVal = max(1, ...array_values($byDate ?: [1]));
+        $barW = 40;
+        $barGap = 18;
+        $chartW = max(360, count($dateKeys) * ($barW + $barGap) + 40);
+
+        // Kalkulasi Grafik Donut 5 Status
+        $radius = 52;
+        $circumference = 2 * M_PI * $radius;
+        $donutOffset = 0.0;
+        $donutSegments = [];
+        foreach ($statusBreakdown as $sp) {
+            $frac = $total > 0 ? ($sp['count'] / $total) : 0;
+            $segLen = $frac * $circumference;
+            $donutSegments[] = [
+                'label'  => $sp['label'],
+                'color'  => $sp['color'],
+                'count'  => $sp['count'],
+                'segLen' => $segLen,
+                'offset' => -$donutOffset,
+            ];
+            $donutOffset += $segLen;
+        }
     @endphp
 
-    <div style="display:flex;flex-direction:column;gap:20px;">
-        {{-- Panel Filter & Export --}}
-        <div style="background:#ffffff;border:1px solid #e2e8f0;border-radius:16px;padding:18px;display:flex;flex-wrap:wrap;gap:12px;align-items:end;justify-content:space-between;">
-            <div style="display:flex;flex-wrap:wrap;gap:12px;flex:1;">
-                <div style="min-width:160px;">
-                    <label style="display:block;font-size:11px;font-weight:700;color:#475569;margin-bottom:4px;">Rentang Waktu</label>
-                    <select wire:model.live="timePreset" style="width:100%;padding:8px 10px;border:1px solid #cbd5e1;border-radius:10px;font-size:13px;">
+    <style>
+        .lp-wrap { display:flex; flex-direction:column; gap:20px; font-family:'Inter',system-ui,sans-serif; }
+        .lp-card { background:#ffffff; border:1px solid #e2e8f0; border-radius:18px; padding:18px 20px; box-shadow:0 1px 3px rgba(15,23,42,.04); }
+        .lp-filter-head { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; margin-bottom:14px; }
+        .lp-filter-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; }
+        .lp-kpi-grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; }
+        .lp-charts-grid { display:grid; grid-template-columns:7fr 5fr; gap:18px; }
+        @media (max-width:1024px) {
+            .lp-filter-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+            .lp-charts-grid { grid-template-columns:1fr; }
+        }
+        @media (max-width:640px) {
+            .lp-filter-grid, .lp-kpi-grid { grid-template-columns:1fr; }
+        }
+        .lp-label { display:block; font-size:11px; font-weight:700; color:#475569; margin-bottom:4px; }
+        .lp-select, .lp-input { width:100%; padding:8px 11px; border:1px solid #cbd5e1; border-radius:12px; font-size:12px; font-weight:600; background:#fff; color:#0f172a; outline:none; }
+        .lp-select:focus, .lp-input:focus { border-color:#059669; box-shadow:0 0 0 2px rgba(5,150,105,.18); }
+        .lp-btn { display:inline-flex; align-items:center; justify-content:center; gap:6px; padding:8px 14px; border-radius:12px; font-size:12px; font-weight:700; border:1px solid transparent; cursor:pointer; transition:all .15s; }
+        .lp-btn-outline { background:#fff; color:#475569; border-color:#cbd5e1; }
+        .lp-btn-outline:hover { background:#f8fafc; }
+        .lp-btn-emerald { background:#047857; color:#fff; }
+        .lp-btn-emerald:hover { background:#065f46; }
+        .lp-kpi { background:#fff; border:1px solid #e2e8f0; border-radius:14px; padding:16px; }
+        .lp-badge { display:inline-block; padding:2px 8px; border-radius:7px; border:1px solid transparent; font-size:10px; font-weight:800; line-height:1.4; }
+        .lp-seg-wrap { display:inline-flex; padding:4px; border-radius:12px; background:#f1f5f9; border:1px solid #e2e8f0; gap:4px; }
+        .lp-seg-btn { padding:6px 14px; border-radius:8px; font-size:12px; font-weight:700; border:none; cursor:pointer; transition:all .15s; }
+    </style>
+
+    <div class="lp-wrap">
+        {{-- 1. PANEL FILTER LAPORAN & VISUALISASI GRAFIK --}}
+        <div class="lp-card">
+            <div class="lp-filter-head">
+                <div>
+                    <h2 style="margin:0;font-size:14px;font-weight:800;color:#0f172a;">Filter Laporan &amp; Visualisasi Grafik</h2>
+                    <p style="margin:2px 0 0 0;font-size:11px;color:#64748b;">Saring data berdasarkan rentang waktu, seksi tujuan, dan status permohonan.</p>
+                </div>
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">
+                    <button type="button" wire:click="resetFilters" class="lp-btn lp-btn-outline">
+                        Reset Filter
+                    </button>
+                    @if ($this->canExport())
+                        <button type="button" wire:click="exportCsv" class="lp-btn lp-btn-emerald">
+                            Unduh CSV
+                        </button>
+                    @endif
+                </div>
+            </div>
+
+            <div class="lp-filter-grid">
+                <div>
+                    <label class="lp-label">Rentang Waktu</label>
+                    <select wire:model.live="timePreset" class="lp-select">
                         <option value="ALL">Semua Waktu</option>
                         <option value="TODAY">Hari Ini</option>
                         <option value="7D">7 Hari Terakhir</option>
+                        <option value="14D">14 Hari Terakhir</option>
                         <option value="30D">30 Hari Terakhir</option>
+                        <option value="CUSTOM">Tanggal Kustom</option>
                     </select>
                 </div>
-                <div style="min-width:180px;">
-                    <label style="display:block;font-size:11px;font-weight:700;color:#475569;margin-bottom:4px;">Seksi Tujuan</label>
-                    <select wire:model.live="seksiFilter" style="width:100%;padding:8px 10px;border:1px solid #cbd5e1;border-radius:10px;font-size:13px;">
-                        <option value="ALL">Semua Seksi</option>
-                        @foreach (\App\Models\Layanan::KATEGORI_OPTIONS as $kode => $label)
-                            <option value="{{ $kode }}">{{ $label }}</option>
-                        @endforeach
-                    </select>
-                </div>
-                <div style="min-width:200px;">
-                    <label style="display:block;font-size:11px;font-weight:700;color:#475569;margin-bottom:4px;">Status Permohonan</label>
-                    <select wire:model.live="statusFilter" style="width:100%;padding:8px 10px;border:1px solid #cbd5e1;border-radius:10px;font-size:13px;">
-                        <option value="ALL">Semua Status</option>
-                        @foreach (\App\Models\Permohonan::STATUS_OPTIONS as $kode => $label)
-                            <option value="{{ $kode }}">{{ $label }}</option>
-                        @endforeach
-                    </select>
-                </div>
-            </div>
-            <button type="button" wire:click="exportCsv" style="padding:9px 16px;border-radius:10px;background:#047857;color:#ffffff;font-size:13px;font-weight:700;border:none;cursor:pointer;">
-                Unduh Laporan CSV
-            </button>
-        </div>
 
-        {{-- 4 KPI Ringkasan --}}
-        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:14px;">
-            <div style="background:#ffffff;border:1px solid #e2e8f0;border-radius:14px;padding:16px;">
-                <div style="font-size:12px;font-weight:700;color:#64748b;">Total Terfilter</div>
-                <div style="font-size:28px;font-weight:800;color:#0f172a;margin-top:4px;">{{ $r['total'] }}</div>
-            </div>
-            <div style="background:#ffffff;border:1px solid #a7f3d0;border-radius:14px;padding:16px;">
-                <div style="font-size:12px;font-weight:700;color:#047857;">Sudah Ditindaklanjuti</div>
-                <div style="font-size:28px;font-weight:800;color:#047857;margin-top:4px;">{{ $r['selesai'] }}</div>
-            </div>
-            <div style="background:#ffffff;border:1px solid #c7d2fe;border-radius:14px;padding:16px;">
-                <div style="font-size:12px;font-weight:700;color:#4338ca;">Aktif (PTSP &amp; Seksi)</div>
-                <div style="font-size:28px;font-weight:800;color:#4338ca;margin-top:4px;">{{ $r['aktif'] }}</div>
-            </div>
-            <div style="background:#ffffff;border:1px solid #fecdd3;border-radius:14px;padding:16px;">
-                <div style="font-size:12px;font-weight:700;color:#be123c;">Perlu Perbaikan</div>
-                <div style="font-size:28px;font-weight:800;color:#be123c;margin-top:4px;">{{ $r['perbaikan'] }}</div>
-            </div>
-        </div>
-
-        {{-- Tab Distribusi: Berdasarkan Seksi vs Berdasarkan Jenis Layanan --}}
-        <div style="background:#ffffff;border:1px solid #e2e8f0;border-radius:16px;padding:20px;">
-            <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;margin-bottom:16px;padding-bottom:12px;border-bottom:1px solid #f1f5f9;">
                 <div>
-                    <h3 style="font-size:15px;font-weight:800;color:#0f172a;margin:0;">
+                    <label class="lp-label">Seksi Tujuan</label>
+                    @if ($this->isSeksiLocked())
+                        <div style="padding:8px 11px;border-radius:12px;border:1px solid #bae6fd;background:#e0f2fe;color:#075985;font-size:12px;font-weight:700;">
+                            {{ str_replace('_', ' ', auth()->user()->seksi ?? '-') }}
+                        </div>
+                    @else
+                        <select wire:model.live="seksiFilter" class="lp-select">
+                            <option value="ALL">Semua Seksi</option>
+                            @foreach (\App\Models\Layanan::KATEGORI_OPTIONS as $kode => $lbl)
+                                <option value="{{ $kode }}">{{ str_replace('_', ' ', $kode) }}</option>
+                            @endforeach
+                        </select>
+                    @endif
+                </div>
+
+                <div>
+                    <label class="lp-label">Status Permohonan</label>
+                    <select wire:model.live="statusFilter" class="lp-select">
+                        <option value="ALL">Semua Status</option>
+                        @foreach (\App\Models\Permohonan::STATUS_OPTIONS as $stKey => $stLabel)
+                            <option value="{{ $stKey }}">{{ $stLabel }}</option>
+                        @endforeach
+                    </select>
+                </div>
+
+                @if ($timePreset === 'CUSTOM')
+                    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+                        <div>
+                            <label class="lp-label">Mulai</label>
+                            <input type="date" wire:model.live="startDate" class="lp-input" style="padding:7px 8px;" />
+                        </div>
+                        <div>
+                            <label class="lp-label">Sampai</label>
+                            <input type="date" wire:model.live="endDate" class="lp-input" style="padding:7px 8px;" />
+                        </div>
+                    </div>
+                @endif
+            </div>
+        </div>
+
+        {{-- 2. KPI LAPORAN TERFILTER (4 KARTU) --}}
+        <div class="lp-kpi-grid">
+            <div class="lp-kpi">
+                <span style="display:block;font-size:11px;font-weight:700;color:#64748b;">Total Terfilter</span>
+                <span style="display:block;font-size:26px;font-weight:800;color:#0f172a;margin-top:4px;">{{ $r['total'] }}</span>
+            </div>
+            <div class="lp-kpi" style="border-color:#a7f3d0;">
+                <span style="display:block;font-size:11px;font-weight:700;color:#047857;">Sudah Ditindaklanjuti</span>
+                <span style="display:block;font-size:26px;font-weight:800;color:#047857;margin-top:4px;">{{ $r['selesai'] }}</span>
+            </div>
+            <div class="lp-kpi" style="border-color:#c7d2fe;">
+                <span style="display:block;font-size:11px;font-weight:700;color:#4338ca;">Aktif (PTSP &amp; Seksi)</span>
+                <span style="display:block;font-size:26px;font-weight:800;color:#4338ca;margin-top:4px;">{{ $r['aktif'] }}</span>
+            </div>
+            <div class="lp-kpi" style="border-color:#fecdd3;">
+                <span style="display:block;font-size:11px;font-weight:700;color:#be123c;">Perlu Perbaikan</span>
+                <span style="display:block;font-size:26px;font-weight:800;color:#be123c;margin-top:4px;">{{ $r['perbaikan'] }}</span>
+            </div>
+        </div>
+
+        {{-- 3. ROW CHARTS: GRAFIK TREN HARIAN + DONUT DISTRIBUSI 5 STATUS --}}
+        <div class="lp-charts-grid">
+            {{-- Grafik Tren Harian (SVG Bar Chart) --}}
+            <div class="lp-card" style="display:flex;flex-direction:column;gap:12px;">
+                <h3 style="margin:0;font-size:14px;font-weight:800;color:#0f172a;">Grafik Tren Harian Permohonan</h3>
+                @if (count($dateKeys) === 0)
+                    <div style="padding:48px 0;text-align:center;font-size:12px;color:#94a3b8;">
+                        Tidak ada data pada filter yang dipilih.
+                    </div>
+                @else
+                    <div style="width:100%;overflow-x:auto;">
+                        <svg viewBox="0 0 {{ $chartW }} 180" style="width:100%;height:192px;min-width:320px;">
+                            @foreach ($dateKeys as $idx => $dKey)
+                                @php
+                                    $val = $r['byDate'][$dKey];
+                                    $h = (int) round(($val / $maxDateVal) * 120);
+                                    $x = 24 + $idx * ($barW + $barGap);
+                                    $y = 140 - $h;
+                                    $shortLbl = substr($dKey, 5);
+                                @endphp
+                                <g>
+                                    <rect x="{{ $x }}" y="{{ $y }}" width="{{ $barW }}" height="{{ $h }}" rx="8" fill="#047857"></rect>
+                                    <text x="{{ $x + ($barW / 2) }}" y="{{ $y - 6 }}" text-anchor="middle" font-size="11" font-weight="700" fill="#0f172a">{{ $val }}</text>
+                                    <text x="{{ $x + ($barW / 2) }}" y="160" text-anchor="middle" font-size="10" fill="#64748b">{{ $shortLbl }}</text>
+                                </g>
+                            @endforeach
+                        </svg>
+                    </div>
+                @endif
+            </div>
+
+            {{-- Grafik Donut Distribusi Status Permohonan --}}
+            <div class="lp-card" style="display:flex;flex-direction:column;gap:12px;">
+                <h3 style="margin:0;font-size:14px;font-weight:800;color:#0f172a;">Distribusi Status Permohonan</h3>
+                <div style="display:flex;flex-wrap:wrap;align-items:center;gap:20px;padding-top:6px;">
+                    <svg viewBox="0 0 140 140" style="width:144px;height:144px;flex-shrink:0;margin:0 auto;">
+                        <circle cx="70" cy="70" r="{{ $radius }}" fill="transparent" stroke="#e2e8f0" stroke-width="18"></circle>
+                        @foreach ($donutSegments as $seg)
+                            @if ($seg['segLen'] > 0)
+                                <circle
+                                    cx="70"
+                                    cy="70"
+                                    r="{{ $radius }}"
+                                    fill="transparent"
+                                    stroke="{{ $seg['color'] }}"
+                                    stroke-width="18"
+                                    stroke-dasharray="{{ number_format($seg['segLen'], 2, '.', '') }} {{ number_format($circumference, 2, '.', '') }}"
+                                    stroke-dashoffset="{{ number_format($seg['offset'], 2, '.', '') }}"
+                                    transform="rotate(-90 70 70)"
+                                ></circle>
+                            @endif
+                        @endforeach
+                        <text x="70" y="68" text-anchor="middle" font-size="20" font-weight="800" fill="#0f172a">{{ $total }}</text>
+                        <text x="70" y="84" text-anchor="middle" font-size="10" fill="#64748b">Tiket</text>
+                    </svg>
+
+                    <div style="flex:1;min-width:165px;display:flex;flex-direction:column;gap:8px;font-size:12px;">
+                        @foreach ($donutSegments as $seg)
+                            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+                                <span style="display:flex;align-items:center;gap:8px;color:#334155;font-weight:500;">
+                                    <span style="width:10px;height:10px;border-radius:999px;flex-shrink:0;background:{{ $seg['color'] }};"></span>
+                                    {{ $seg['label'] }}
+                                </span>
+                                <strong style="color:#0f172a;font-weight:800;">{{ $seg['count'] }}</strong>
+                            </div>
+                        @endforeach
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        {{-- 4. TAB DISTRIBUSI: BERDASARKAN SEKSI VS BERDASARKAN JENIS LAYANAN --}}
+        <div class="lp-card" style="display:flex;flex-direction:column;gap:16px;">
+            <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:12px;padding-bottom:12px;border-bottom:1px solid #f1f5f9;">
+                <div>
+                    <h3 style="margin:0;font-size:14px;font-weight:800;color:#0f172a;">
                         {{ $distTab === 'seksi' ? 'Distribusi Berdasarkan Seksi Tujuan' : 'Statistik Berdasarkan Jenis Layanan' }}
                     </h3>
+                    <p style="margin:2px 0 0 0;font-size:11px;color:#64748b;">
+                        {{ $distTab === 'seksi'
+                            ? 'Perbandingan volume permohonan pada setiap seksi/penyelenggara.'
+                            : 'Peringkat volume permohonan beserta rincian status untuk masing-masing jenis layanan.' }}
+                    </p>
                 </div>
-                <div style="display:inline-flex;gap:4px;padding:4px;background:#f1f5f9;border-radius:12px;">
-                    <button type="button" wire:click="$set('distTab','seksi')" style="padding:6px 14px;border-radius:9px;font-size:12px;font-weight:700;border:none;cursor:pointer;{{ $distTab === 'seksi' ? 'background:#ffffff;color:#065f46;box-shadow:0 1px 3px rgba(0,0,0,.08);' : 'background:transparent;color:#475569;' }}">
+                <div class="lp-seg-wrap">
+                    <button
+                        type="button"
+                        wire:click="$set('distTab', 'seksi')"
+                        class="lp-seg-btn"
+                        style="{{ $distTab === 'seksi' ? 'background:#ffffff;color:#065f46;box-shadow:0 1px 3px rgba(0,0,0,.08);' : 'background:transparent;color:#475569;' }}"
+                    >
                         Berdasarkan Seksi
                     </button>
-                    <button type="button" wire:click="$set('distTab','layanan')" style="padding:6px 14px;border-radius:9px;font-size:12px;font-weight:700;border:none;cursor:pointer;{{ $distTab === 'layanan' ? 'background:#ffffff;color:#065f46;box-shadow:0 1px 3px rgba(0,0,0,.08);' : 'background:transparent;color:#475569;' }}">
+                    <button
+                        type="button"
+                        wire:click="$set('distTab', 'layanan')"
+                        class="lp-seg-btn"
+                        style="{{ $distTab === 'layanan' ? 'background:#ffffff;color:#065f46;box-shadow:0 1px 3px rgba(0,0,0,.08);' : 'background:transparent;color:#475569;' }}"
+                    >
                         Berdasarkan Jenis Layanan
                     </button>
                 </div>
             </div>
 
-            @if ($distTab === 'seksi')
+            @if ($total === 0)
+                <p style="font-size:12px;color:#94a3b8;text-align:center;padding:24px 0;margin:0;">
+                    Tidak ada data untuk ditampilkan.
+                </p>
+            @elseif ($distTab === 'seksi')
                 <div style="display:flex;flex-direction:column;gap:12px;">
                     @foreach ($r['bySeksi'] as $row)
-                        <div>
-                            <div style="display:flex;justify-content:space-between;font-size:13px;margin-bottom:4px;">
-                                <span style="font-weight:700;color:#1e293b;">{{ $row['label'] }} <span style="color:#64748b;font-weight:500;">({{ $row['selesai'] }} selesai)</span></span>
-                                <strong style="color:#0f172a;">{{ $row['total'] }}</strong>
+                        @php
+                            $pctOfTotal = $total > 0 ? round(($row['total'] / $total) * 100) : 0;
+                            $barPct = round(($row['total'] / $maxSeksi) * 100);
+                            $badgeStyle = $seksiColors[$row['kode']] ?? $seksiColors['SEKJEN'];
+                        @endphp
+                        <div style="display:flex;flex-direction:column;gap:5px;">
+                            <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:12px;">
+                                <div style="display:flex;align-items:center;gap:8px;">
+                                    <span class="lp-badge" style="{{ $badgeStyle }}">{{ $row['label'] }}</span>
+                                    <span style="font-size:11px;color:#64748b;">({{ $row['selesai'] }} selesai)</span>
+                                </div>
+                                <strong style="color:#0f172a;">{{ $row['total'] }} ({{ $pctOfTotal }}%)</strong>
                             </div>
                             <div style="width:100%;height:10px;background:#f1f5f9;border-radius:999px;overflow:hidden;">
-                                <div style="height:100%;background:#059669;border-radius:999px;width:{{ round(($row['total'] / $maxSeksi) * 100) }}%;"></div>
+                                <div style="height:100%;background:#059669;border-radius:999px;width:{{ $barPct }}%;"></div>
                             </div>
                         </div>
                     @endforeach
                 </div>
             @else
                 <div style="display:flex;flex-direction:column;gap:10px;">
-                    @forelse ($r['byLayanan'] as $idx => $row)
-                        <div style="padding:12px;border-radius:12px;background:#f8fafc;border:1px solid #e2e8f0;">
-                            <div style="display:flex;justify-content:space-between;gap:10px;font-size:13px;margin-bottom:6px;">
-                                <strong style="color:#0f172a;">{{ $idx + 1 }}. {{ $row['nama'] }} <span style="font-size:11px;color:#047857;">[{{ $row['seksi'] }}]</span></strong>
-                                <strong style="color:#065f46;">{{ $row['total'] }} permohonan</strong>
+                    @foreach ($r['byLayanan'] as $idx => $row)
+                        @php
+                            $pctOfTotal = $total > 0 ? round(($row['total'] / $total) * 100) : 0;
+                            $barPct = round(($row['total'] / $maxLayanan) * 100);
+                            $badgeStyle = $seksiColors[$row['kode']] ?? $seksiColors['SEKJEN'];
+                        @endphp
+                        <div style="padding:12px 14px;border-radius:14px;background:#f8fafc;border:1px solid #e2e8f0;display:flex;flex-direction:column;gap:8px;">
+                            <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;font-size:12px;">
+                                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;min-width:0;">
+                                    <span style="width:20px;height:20px;border-radius:6px;background:#047857;color:#fff;font-size:10px;font-weight:800;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;">
+                                        {{ $idx + 1 }}
+                                    </span>
+                                    <strong style="color:#0f172a;">{{ $row['nama'] }}</strong>
+                                    <span class="lp-badge" style="{{ $badgeStyle }}">{{ $row['seksi'] }}</span>
+                                </div>
+                                <strong style="color:#064e3b;white-space:nowrap;">{{ $row['total'] }} permohonan ({{ $pctOfTotal }}%)</strong>
                             </div>
                             <div style="width:100%;height:8px;background:#e2e8f0;border-radius:999px;overflow:hidden;">
-                                <div style="height:100%;background:#059669;width:{{ round(($row['total'] / $maxLayanan) * 100) }}%;"></div>
+                                <div style="height:100%;background:#059669;border-radius:999px;width:{{ $barPct }}%;"></div>
                             </div>
-                            <div style="margin-top:6px;font-size:11px;color:#475569;">
-                                Selesai: <strong>{{ $row['selesai'] }}</strong> • Perbaikan: <strong style="color:#be123c;">{{ $row['perbaikan'] }}</strong>
+                            <div style="display:flex;flex-wrap:wrap;gap:12px;font-size:11px;font-weight:700;">
+                                <span style="color:#047857;">Selesai: {{ $row['selesai'] }}</span>
+                                <span style="color:#4338ca;">PTSP / Proses: {{ $row['proses'] }}</span>
+                                <span style="color:#be123c;">Perbaikan: {{ $row['perbaikan'] }}</span>
                             </div>
                         </div>
-                    @empty
-                        <p style="font-size:13px;color:#64748b;text-align:center;padding:24px 0;">Belum ada data pada filter yang dipilih.</p>
-                    @endforelse
+                    @endforeach
                 </div>
             @endif
         </div>
@@ -4004,9 +4160,11 @@ class PtspStatsOverview extends StatsOverviewWidget
     protected function getStats(): array
     {
         $base = Permohonan::query();
+        $layananQuery = Layanan::where('is_active', true);
         $user = auth()->user();
         if ($user && $user->isOperatorSeksiOnly() && ! empty($user->seksi)) {
             $base->whereHas('layanan', fn ($q) => $q->where('kategori_seksi', $user->seksi));
+            $layananQuery->where('kategori_seksi', $user->seksi);
         }
 
         $total     = (clone $base)->count();
@@ -4017,7 +4175,7 @@ class PtspStatsOverview extends StatsOverviewWidget
 
         return [
             Stat::make('Total Permohonan', $total)
-                ->description(Layanan::where('is_active', true)->count() . ' jenis layanan aktif')
+                ->description($layananQuery->count() . ' jenis layanan aktif')
                 ->color('primary'),
             Stat::make('Menunggu PTSP', $menunggu)
                 ->description($perbaikan . ' perlu perbaikan')
