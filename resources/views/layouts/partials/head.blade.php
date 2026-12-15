@@ -70,4 +70,30 @@
         }
     </style>
     @stack('styles')
+<!-- PTSP_PUBLIC_COMPACT_START -->
+<style id="ptsp-public-compact-css">
+    /* Perkecil padding & margin konten Portal Publik tanpa rebuild Vite */
+    #mainHeader > div,
+    #mainFooter > div,
+    #mainContent > section > div,
+    #mainContent > section,
+    #mainContent > div {
+        max-width: 82rem !important;
+        padding-left: 0.75rem !important;
+        padding-right: 0.75rem !important;
+    }
+    #mainContent > section > div {
+        padding-top: 1.5rem !important;
+        padding-bottom: 1.75rem !important;
+    }
+    #mainContent > div {
+        padding-top: 1rem !important;
+        padding-bottom: 1.25rem !important;
+    }
+    #mainFooter > div {
+        padding-top: 1rem !important;
+        padding-bottom: 1rem !important;
+    }
+</style>
+<!-- PTSP_PUBLIC_COMPACT_END -->
 </head>
