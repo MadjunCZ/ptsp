@@ -1,3 +1,9 @@
+@php
+    $pmHideStatus1ForOperator = auth()->check()
+        && method_exists(auth()->user(), 'hasRole')
+        && auth()->user()->hasRole('Operator Seksi')
+        && ! auth()->user()->hasAnyRole(['Super Admin', 'PTSP', 'Pimpinan']);
+@endphp
 <x-filament-panels::page>
     @php
         $kpi = $this->kpi;
@@ -61,7 +67,7 @@
 
     <div class="pm-wrap">
         {{-- 1. KPI 5 STATUS PERMOHONAN (IDENTIK DENGAN TEMPLATE) --}}
-        <div class="pm-kpi-grid">
+        <div class="pm-kpi-grid" @if(!empty($pmHideStatus1ForOperator)) style="grid-template-columns:repeat(4,minmax(0,1fr));" @endif @if(!empty($pmHideStatus1ForOperator)) style="grid-template-columns:repeat(4,minmax(0,1fr));" @endif>
             <button type="button" wire:click="filterByKpi('{{ \App\Models\Permohonan::STATUS_MENUNGGU }}')" class="pm-kpi-card" style="border-color:{{ $statusFilter === \App\Models\Permohonan::STATUS_MENUNGGU ? '#d97706' : '#fde68a' }};{{ $statusFilter === \App\Models\Permohonan::STATUS_MENUNGGU ? 'box-shadow:0 0 0 2px #fde68a;' : '' }}">
                 <span style="display:block;font-size:11px;font-weight:700;color:#b45309;">1. Menunggu PTSP</span>
                 <span style="display:block;font-size:26px;font-weight:800;color:#92400e;margin-top:4px;">{{ $kpi['menunggu'] }}</span>

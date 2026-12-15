@@ -61,6 +61,7 @@ class LaporanStatistik extends Page
 
         if ($user && $user->isOperatorSeksiOnly() && ! empty($user->seksi)) {
             $query->whereHas('layanan', fn (Builder $q) => $q->where('kategori_seksi', $user->seksi));
+            $query->where('status', '!=', 'Menunggu persetujuan (Tim Pelayanan Terpadu Satu Pintu)');
         } elseif ($this->seksiFilter !== 'ALL') {
             $query->whereHas('layanan', fn (Builder $q) => $q->where('kategori_seksi', $this->seksiFilter));
         }

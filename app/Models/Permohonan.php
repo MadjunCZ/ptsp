@@ -69,4 +69,30 @@ class Permohonan extends Model
 
         return $this->status;
     }
+
+    /**
+     * Membatasi visibilitas permohonan sesuai role petugas yang login.
+     * Operator Seksi hanya melihat permohonan milik seksinya yang sudah
+     * disetujui/diteruskan oleh Tim PTSP (bukan Status 1).
+     */
+    public function scopeVisibleForUser(\Illuminate\Database\Eloquent\Builder $query, $user = null): \Illuminate\Database\Eloquent\Builder
+    {
+        $user = $user ?: auth()->user();
+        if (! $user) {
+            return $query;
+        }
+
+        if (
+            method_exists($user, 'hasRole')
+            && $user->hasRole('Operator Seksi')
+            && ! $user->hasAnyRole(['Super Admin', 'PTSP', 'Pimpinan'])
+        ) {
+            if (! empty($user->seksi)) {
+                $query->whereHas('layanan', fn ($q) => $q->where('kategori_seksi', $user->seksi));
+            }
+            $query->where('status', '!=', 'Menunggu persetujuan (Tim Pelayanan Terpadu Satu Pintu)');
+        }
+
+        return $query;
+    }
 }

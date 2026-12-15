@@ -75,6 +75,7 @@ class PermohonanMasuk extends Page
 
         if ($user && $user->isOperatorSeksiOnly() && ! empty($user->seksi)) {
             $query->whereHas('layanan', fn (Builder $q) => $q->where('kategori_seksi', $user->seksi));
+            $query->where('status', '!=', 'Menunggu persetujuan (Tim Pelayanan Terpadu Satu Pintu)');
         }
 
         return $query;
@@ -82,13 +83,25 @@ class PermohonanMasuk extends Page
 
     public static function getNavigationBadge(): ?string
     {
-        try {
-            return (string) static::getScopedQuery()
-                ->where('status', Permohonan::STATUS_MENUNGGU)
+        $user = auth()->user();
+        if (
+            $user
+            && method_exists($user, 'hasRole')
+            && $user->hasRole('Operator Seksi')
+            && ! $user->hasAnyRole(['Super Admin', 'PTSP', 'Pimpinan'])
+        ) {
+            $count = static::getScopedQuery()
+                ->whereIn('status', ['Diterima (PTSP)', 'Dalam Proses (Seksi)'])
                 ->count();
-        } catch (Throwable) {
-            return null;
+
+            return $count > 0 ? (string) $count : null;
         }
+
+        $count = static::getScopedQuery()
+            ->where('status', 'Menunggu persetujuan (Tim Pelayanan Terpadu Satu Pintu)')
+            ->count();
+
+        return $count > 0 ? (string) $count : null;
     }
 
     public static function getNavigationBadgeColor(): string|array|null

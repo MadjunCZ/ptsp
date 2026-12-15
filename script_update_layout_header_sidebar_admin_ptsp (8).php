@@ -43,6 +43,30 @@ function safeWriteFile(string $path, string $content): void
     }
 }
 
+/**
+ * Helper: Menulis file PHP dengan verifikasi sintaks otomatis (php -l)
+ * dan rollback jika terdeteksi kesalahan sintaks.
+ */
+function safeWritePhpWithLint(string $path, string $newContent): bool
+{
+    $backup = file_exists($path) ? file_get_contents($path) : null;
+    safeWriteFile($path, $newContent);
+
+    if (function_exists('exec')) {
+        $output = [];
+        $exitCode = 0;
+        exec('php -l ' . escapeshellarg($path) . ' 2>&1', $output, $exitCode);
+        if ($exitCode !== 0) {
+            if ($backup !== null) {
+                file_put_contents($path, $backup);
+            }
+            throw new RuntimeException("Gagal validasi sintaks pada {$path}: " . implode(' ', $output));
+        }
+    }
+
+    return true;
+}
+
 try {
     // ------------------------------------------------------------------------
     // 1. BUAT PARTIAL BLADE HEADER & SIDEBAR ADMIN SESUAI TEMPLATE
@@ -684,27 +708,40 @@ HTML;
         $compactPublicCss = <<<'HTML'
 <!-- PTSP_PUBLIC_COMPACT_START -->
 <style id="ptsp-public-compact-css">
-    /* Perkecil padding & margin konten Portal Publik tanpa rebuild Vite */
+    /* Perkecil padding & pastikan seluruh container Portal Publik tetap centered */
     #mainHeader > div,
     #mainFooter > div,
-    #mainContent > section > div,
-    #mainContent > section,
+    #mainContent > section[class*="bg-"] > div,
+    #mainContent > section:not([class*="bg-"]),
     #mainContent > div {
-        max-width: 82rem !important;
-        padding-left: 0.75rem !important;
-        padding-right: 0.75rem !important;
+        width: 100% !important;
+        max-width: 80rem !important;
+        margin-left: auto !important;
+        margin-right: auto !important;
+        padding-left: 0.875rem !important;
+        padding-right: 0.875rem !important;
     }
-    #mainContent > section > div {
-        padding-top: 1.5rem !important;
-        padding-bottom: 1.75rem !important;
+    #mainContent > section[class*="bg-"] {
+        width: 100% !important;
+        max-width: 100% !important;
+        padding-left: 0 !important;
+        padding-right: 0 !important;
+    }
+    #mainContent > section[class*="bg-"] > div {
+        padding-top: 2rem !important;
+        padding-bottom: 2.25rem !important;
+    }
+    #mainContent > section:not([class*="bg-"]) {
+        padding-top: 1.75rem !important;
+        padding-bottom: 2rem !important;
     }
     #mainContent > div {
-        padding-top: 1rem !important;
-        padding-bottom: 1.25rem !important;
+        padding-top: 1.25rem !important;
+        padding-bottom: 1.5rem !important;
     }
     #mainFooter > div {
-        padding-top: 1rem !important;
-        padding-bottom: 1rem !important;
+        padding-top: 1.15rem !important;
+        padding-bottom: 1.15rem !important;
     }
 </style>
 <!-- PTSP_PUBLIC_COMPACT_END -->
@@ -730,7 +767,175 @@ HTML;
     }
 
     // ------------------------------------------------------------------------
-    // 5. BERSIHKAN CACHE VIEW & OPTIMIZE LARAVEL
+    // 5. SESUAIKAN VISIBILITAS DATA PERMOHONAN BERDASARKAN STATUS & ROLE
+    //    - Operator Seksi TIDAK melihat Status 1 ("Menunggu persetujuan (Tim
+    //      Pelayanan Terpadu Satu Pintu)") karena belum disetujui/diteruskan PTSP.
+    //    - Operator Seksi hanya melihat Status 2 s/d 5 untuk seksinya.
+    // ------------------------------------------------------------------------
+    $statusMenungguPtsp = 'Menunggu persetujuan (Tim Pelayanan Terpadu Satu Pintu)';
+
+    // 5a. Tambahkan scopeVisibleForUser() pada App\Models\Permohonan
+    $permohonanModelPath = $basePath . DIRECTORY_SEPARATOR . 'app/Models/Permohonan.php';
+    if (file_exists($permohonanModelPath)) {
+        $modelCode = file_get_contents($permohonanModelPath) ?: '';
+        if (! str_contains($modelCode, 'function scopeVisibleForUser')) {
+            $scopeSnippet = <<<'PHP'
+
+    /**
+     * Membatasi visibilitas permohonan sesuai role petugas yang login.
+     * Operator Seksi hanya melihat permohonan milik seksinya yang sudah
+     * disetujui/diteruskan oleh Tim PTSP (bukan Status 1).
+     */
+    public function scopeVisibleForUser(\Illuminate\Database\Eloquent\Builder $query, $user = null): \Illuminate\Database\Eloquent\Builder
+    {
+        $user = $user ?: auth()->user();
+        if (! $user) {
+            return $query;
+        }
+
+        if (
+            method_exists($user, 'hasRole')
+            && $user->hasRole('Operator Seksi')
+            && ! $user->hasAnyRole(['Super Admin', 'PTSP', 'Pimpinan'])
+        ) {
+            if (! empty($user->seksi)) {
+                $query->whereHas('layanan', fn ($q) => $q->where('kategori_seksi', $user->seksi));
+            }
+            $query->where('status', '!=', 'Menunggu persetujuan (Tim Pelayanan Terpadu Satu Pintu)');
+        }
+
+        return $query;
+    }
+}
+PHP;
+            $patchedModel = preg_replace('/\}\s*$/', $scopeSnippet . "\n", $modelCode, 1);
+            if ($patchedModel && $patchedModel !== $modelCode) {
+                safeWritePhpWithLint($permohonanModelPath, $patchedModel);
+                $updatedFiles[] = 'app/Models/Permohonan.php';
+                echo "[OK] Scope visibleForUser() ditambahkan ke app/Models/Permohonan.php.\n";
+            }
+        }
+    }
+
+    // 5b. Terapkan filter status != Status 1 untuk Operator Seksi pada Pages & Widgets
+    $phpTargets = [
+        'app/Filament/Pages/PermohonanMasuk.php',
+        'app/Filament/Pages/LaporanStatistik.php',
+        'app/Filament/Pages/Dashboard.php',
+        'app/Filament/Widgets/PtspStatsOverview.php',
+        'app/Filament/Widgets/LatestPermohonansWidget.php',
+        'app/Filament/Widgets/SeksiDistributionChart.php',
+    ];
+
+    foreach ($phpTargets as $relPhp) {
+        $fullPhp = $basePath . DIRECTORY_SEPARATOR . $relPhp;
+        if (! file_exists($fullPhp)) {
+            continue;
+        }
+
+        $code = file_get_contents($fullPhp) ?: '';
+        $origCode = $code;
+
+        // Sisipkan pengecualian Status 1 tepat setelah filter kategori_seksi milik Operator Seksi
+        $code = preg_replace(
+            '/(\$query->whereHas\(\s*[\'"]layanan[\'"]\s*,\s*fn\s*\([^)]*\)\s*=>\s*\$[a-zA-Z0-9_]+->where\(\s*[\'"]kategori_seksi[\'"]\s*,\s*\$user->seksi\s*\)\s*\)\s*;)(?!\s*\$query->where\(\s*[\'"]status[\'"])/s',
+            "$1\n            \$query->where('status', '!=', '{$statusMenungguPtsp}');",
+            $code
+        ) ?? $code;
+
+        // Pastikan badge sidebar PermohonanMasuk menghitung antrean yang relevan per role
+        if ($relPhp === 'app/Filament/Pages/PermohonanMasuk.php') {
+            $badgePattern = '/public static function getNavigationBadge\(\):\s*\?string\s*\{.*?\n    \}/s';
+            $newBadgeMethod = <<<'PHP'
+public static function getNavigationBadge(): ?string
+    {
+        $user = auth()->user();
+        if (
+            $user
+            && method_exists($user, 'hasRole')
+            && $user->hasRole('Operator Seksi')
+            && ! $user->hasAnyRole(['Super Admin', 'PTSP', 'Pimpinan'])
+        ) {
+            $count = static::getScopedQuery()
+                ->whereIn('status', ['Diterima (PTSP)', 'Dalam Proses (Seksi)'])
+                ->count();
+
+            return $count > 0 ? (string) $count : null;
+        }
+
+        $count = static::getScopedQuery()
+            ->where('status', 'Menunggu persetujuan (Tim Pelayanan Terpadu Satu Pintu)')
+            ->count();
+
+        return $count > 0 ? (string) $count : null;
+    }
+PHP;
+            if (preg_match($badgePattern, $code)) {
+                $code = preg_replace($badgePattern, $newBadgeMethod, $code, 1) ?? $code;
+            }
+        }
+
+        // Pada Dashboard / Widgets yang memanggil Permohonan::query(), arahkan ke Permohonan::visibleForUser()
+        if (str_contains($relPhp, 'Widgets/') || $relPhp === 'app/Filament/Pages/Dashboard.php') {
+            $code = str_replace('Permohonan::query()', 'Permohonan::visibleForUser()', $code);
+        }
+
+        if ($code !== $origCode) {
+            safeWritePhpWithLint($fullPhp, $code);
+            $updatedFiles[] = $relPhp;
+            echo "[OK] Scoping status Operator Seksi diterapkan pada {$relPhp}.\n";
+        }
+    }
+
+    // 5c. Sembunyikan KPI & opsi Status 1 pada Blade Permohonan Masuk khusus Operator Seksi
+    $pmBladePath = $basePath . DIRECTORY_SEPARATOR . 'resources/views/filament/pages/permohonan-masuk.blade.php';
+    if (file_exists($pmBladePath)) {
+        $pmBlade = file_get_contents($pmBladePath) ?: '';
+        $origPmBlade = $pmBlade;
+
+        // Tambahkan flag helper di bagian atas Blade jika belum ada
+        if (! str_contains($pmBlade, '$pmHideStatus1ForOperator')) {
+            $flagInit = <<<'BLADE'
+@php
+    $pmHideStatus1ForOperator = auth()->check()
+        && method_exists(auth()->user(), 'hasRole')
+        && auth()->user()->hasRole('Operator Seksi')
+        && ! auth()->user()->hasAnyRole(['Super Admin', 'PTSP', 'Pimpinan']);
+@endphp
+BLADE;
+            $pmBlade = $flagInit . "\n" . $pmBlade;
+        }
+
+        // Ubah grid KPI 5 kolom menjadi 4 kolom saat Operator Seksi login
+        $pmBlade = str_replace(
+            'class="pm-kpi-grid"',
+            'class="pm-kpi-grid" @if(!empty($pmHideStatus1ForOperator)) style="grid-template-columns:repeat(4,minmax(0,1fr));" @endif',
+            $pmBlade
+        );
+
+        // Bungkus seluruh <option value="Menunggu persetujuan (Tim Pelayanan Terpadu Satu Pintu)">...</option>
+        $pmBlade = preg_replace(
+            '/(?<!@if\(empty\(\$pmHideStatus1ForOperator\)\)\s)(<option\s+value="Menunggu persetujuan \(Tim Pelayanan Terpadu Satu Pintu\)"[^>]*>.*?<\/option>)/s',
+            '@if(empty($pmHideStatus1ForOperator)) $1 @endif',
+            $pmBlade
+        ) ?? $pmBlade;
+
+        // Bungkus kartu KPI Status 1 agar tidak tampil untuk Operator Seksi
+        $pmBlade = preg_replace(
+            '/(?<!@if\(empty\(\$pmHideStatus1ForOperator\)\)\s)(<button[^>]*wire:click="[^"]*Menunggu persetujuan \(Tim Pelayanan Terpadu Satu Pintu\)[^"]*"[^>]*>.*?<\/button>)/s',
+            "@if(empty(\$pmHideStatus1ForOperator))\n$1\n@endif",
+            $pmBlade
+        ) ?? $pmBlade;
+
+        if ($pmBlade !== $origPmBlade) {
+            safeWriteFile($pmBladePath, $pmBlade);
+            $updatedFiles[] = 'resources/views/filament/pages/permohonan-masuk.blade.php';
+            echo "[OK] Tampilan KPI & opsi Status 1 disesuaikan untuk Operator Seksi di permohonan-masuk.blade.php.\n";
+        }
+    }
+
+    // ------------------------------------------------------------------------
+    // 6. BERSIHKAN CACHE VIEW & OPTIMIZE LARAVEL
     // ------------------------------------------------------------------------
     echo "\nMembersihkan cache Laravel...\n";
     if (function_exists('passthru')) {

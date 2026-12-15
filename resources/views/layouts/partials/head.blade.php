@@ -72,27 +72,40 @@
     @stack('styles')
 <!-- PTSP_PUBLIC_COMPACT_START -->
 <style id="ptsp-public-compact-css">
-    /* Perkecil padding & margin konten Portal Publik tanpa rebuild Vite */
+    /* Perkecil padding & pastikan seluruh container Portal Publik tetap centered */
     #mainHeader > div,
     #mainFooter > div,
-    #mainContent > section > div,
-    #mainContent > section,
+    #mainContent > section[class*="bg-"] > div,
+    #mainContent > section:not([class*="bg-"]),
     #mainContent > div {
-        max-width: 82rem !important;
-        padding-left: 0.75rem !important;
-        padding-right: 0.75rem !important;
+        width: 100% !important;
+        max-width: 80rem !important;
+        margin-left: auto !important;
+        margin-right: auto !important;
+        padding-left: 0.875rem !important;
+        padding-right: 0.875rem !important;
     }
-    #mainContent > section > div {
-        padding-top: 1.5rem !important;
-        padding-bottom: 1.75rem !important;
+    #mainContent > section[class*="bg-"] {
+        width: 100% !important;
+        max-width: 100% !important;
+        padding-left: 0 !important;
+        padding-right: 0 !important;
+    }
+    #mainContent > section[class*="bg-"] > div {
+        padding-top: 2rem !important;
+        padding-bottom: 2.25rem !important;
+    }
+    #mainContent > section:not([class*="bg-"]) {
+        padding-top: 1.75rem !important;
+        padding-bottom: 2rem !important;
     }
     #mainContent > div {
-        padding-top: 1rem !important;
-        padding-bottom: 1.25rem !important;
+        padding-top: 1.25rem !important;
+        padding-bottom: 1.5rem !important;
     }
     #mainFooter > div {
-        padding-top: 1rem !important;
-        padding-bottom: 1rem !important;
+        padding-top: 1.15rem !important;
+        padding-bottom: 1.15rem !important;
     }
 </style>
 <!-- PTSP_PUBLIC_COMPACT_END -->

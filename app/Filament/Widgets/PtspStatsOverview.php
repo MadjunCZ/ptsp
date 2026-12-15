@@ -13,7 +13,7 @@ class PtspStatsOverview extends StatsOverviewWidget
 
     protected function getStats(): array
     {
-        $base = Permohonan::query();
+        $base = Permohonan::visibleForUser();
         $layananQuery = Layanan::where('is_active', true);
         $user = auth()->user();
         if ($user && $user->isOperatorSeksiOnly() && ! empty($user->seksi)) {
