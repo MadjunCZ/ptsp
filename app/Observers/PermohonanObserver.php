@@ -11,17 +11,11 @@ class PermohonanObserver
     {
     }
 
-    /**
-     * Dipicu otomatis saat permohonan baru berhasil disimpan.
-     */
     public function created(Permohonan $permohonan): void
     {
         $this->gowa->notifyNewSubmission($permohonan);
     }
 
-    /**
-     * Dipicu otomatis saat kolom status permohonan berubah.
-     */
     public function updated(Permohonan $permohonan): void
     {
         if ($permohonan->wasChanged('status')) {

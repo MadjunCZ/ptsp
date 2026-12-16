@@ -6,6 +6,7 @@ use App\Models\Permohonan;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
 use Throwable;
@@ -21,7 +22,8 @@ class GoWhatsappService
     }
 
     /**
-     * Menormalisasi nomor WhatsApp ke format internasional Indonesia (628xxxxxxxxxx).
+     * Menormalisasi nomor WhatsApp ke format internasional Indonesia (628xxxxxxxxxx)
+     * atau mempertahankan JID (@s.whatsapp.net / @lid) jika sudah berbentuk JID.
      */
     public function formatPhone(string $phone): string
     {
@@ -47,9 +49,9 @@ class GoWhatsappService
     }
 
     /**
-     * Membuat HTTP Client dengan Basic Auth & X-Device-Id (jika dikonfigurasi).
+     * Membuat HTTP Client dengan Basic Auth & X-Device-Id (GoWA v8+).
      */
-    protected function client(): PendingRequest
+    protected function client(?string $overrideDeviceId = null): PendingRequest
     {
         $req = Http::timeout((int) config('gowa.timeout', 15))
             ->acceptJson();
@@ -60,7 +62,7 @@ class GoWhatsappService
             $req = $req->withBasicAuth($user, $pass);
         }
 
-        $deviceId = (string) config('gowa.device_id', '');
+        $deviceId = trim((string) ($overrideDeviceId ?: config('gowa.device_id', '')));
         if ($deviceId !== '') {
             $req = $req->withHeaders(['X-Device-Id' => $deviceId]);
         }
@@ -71,8 +73,12 @@ class GoWhatsappService
     /**
      * Mengirim pesan teks via endpoint POST /send/message GoWA.
      */
-    public function sendMessage(string $phone, string $message, ?string $idempotencyKey = null): bool
-    {
+    public function sendMessage(
+        string $phone,
+        string $message,
+        ?string $idempotencyKey = null,
+        ?string $deviceId = null
+    ): bool {
         if (! $this->isEnabled()) {
             return false;
         }
@@ -83,7 +89,7 @@ class GoWhatsappService
         }
 
         try {
-            $req = $this->client();
+            $req = $this->client($deviceId);
             if ($idempotencyKey) {
                 $req = $req->withHeaders(['Idempotency-Key' => substr($idempotencyKey, 0, 250)]);
             }
@@ -95,9 +101,10 @@ class GoWhatsappService
 
             if (! $response->successful()) {
                 Log::warning('GoWA sendMessage gagal', [
-                    'phone'  => $target,
-                    'status' => $response->status(),
-                    'body'   => $response->body(),
+                    'phone'     => $target,
+                    'device_id' => $deviceId,
+                    'status'    => $response->status(),
+                    'body'      => $response->body(),
                 ]);
                 return false;
             }
@@ -112,8 +119,13 @@ class GoWhatsappService
     /**
      * Mengirim file dokumen (PDF/Gambar) beserta caption via endpoint POST /send/file GoWA.
      */
-    public function sendFile(string $phone, string $filePath, string $fileName, string $caption = ''): bool
-    {
+    public function sendFile(
+        string $phone,
+        string $filePath,
+        string $fileName,
+        string $caption = '',
+        ?string $deviceId = null
+    ): bool {
         if (! $this->isEnabled() || ! is_file($filePath)) {
             return false;
         }
@@ -129,7 +141,7 @@ class GoWhatsappService
                 return false;
             }
 
-            $response = $this->client()
+            $response = $this->client($deviceId)
                 ->attach('file', $stream, $fileName)
                 ->post(config('gowa.base_url') . '/send/file', [
                     'phone'   => $target,
@@ -186,7 +198,6 @@ class GoWhatsappService
             . "Unduh Tanda Terima Pendaftaran:\n{$tandaTerimaUrl}\n\n"
             . "_Pesan otomatis PTSP Kemenag Kab. Nganjuk._";
 
-        // Jika DomPDF terpasang, lampirkan langsung file PDF Tanda Terima Pendaftaran
         if (class_exists(\Barryvdh\DomPDF\Facade\Pdf::class)) {
             $tmpPdf = sys_get_temp_dir() . DIRECTORY_SEPARATOR . "Tanda_Terima_{$permohonan->no_tiket}.pdf";
             try {
@@ -216,7 +227,6 @@ class GoWhatsappService
             }
         }
 
-        // Fallback kirim pesan teks jika DomPDF belum terpasang
         $this->sendMessage($permohonan->no_wa, $pesan, "new-{$permohonan->no_tiket}");
     }
 
@@ -246,7 +256,6 @@ class GoWhatsappService
             $pesan .= "• *Catatan Petugas:* {$catatan}\n";
         }
 
-        // Jika status = Perbaikan, sertakan daftar berkas yang ditandai merah & link perbaikan
         if ($permohonan->status === 'Perbaikan') {
             $flaggedDocs = collect($permohonan->dokumen_paths ?? [])
                 ->filter(fn ($d) => ($d['status'] ?? 'valid') === 'revision');
@@ -260,7 +269,10 @@ class GoWhatsappService
                 }
             }
 
-            $perbaikanUrl = url('/perbaikan/' . urlencode($permohonan->no_tiket));
+            $perbaikanUrl = Route::has('ptsp.perbaikan')
+                ? URL::temporarySignedRoute('ptsp.perbaikan', now()->addDays(7), ['no_tiket' => $permohonan->no_tiket])
+                : url('/perbaikan/' . urlencode($permohonan->no_tiket));
+
             $pesan .= "\nSilakan unggah ulang berkas perbaikan melalui tautan berikut:\n{$perbaikanUrl}\n";
         } else {
             $pesan .= "\nPantau progres lengkap di:\n{$lacakUrl}\n";
@@ -268,7 +280,6 @@ class GoWhatsappService
 
         $pesan .= "\n_Pesan otomatis PTSP Kemenag Kab. Nganjuk._";
 
-        // Jika status = Sudah Ditindaklanjuti dan ada file hasil, kirim file dokumennya via /send/file
         $hasilPath = $permohonan->dokumen_hasil_path ?? null;
         if (
             $permohonan->status === 'Sudah Ditindaklanjuti'

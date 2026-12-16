@@ -26,6 +26,9 @@ Route::get('/unduh-hasil/{no_tiket}', [PtspController::class, 'downloadHasil'])
     ->middleware('signed');
 
 // Webhook Go WhatsApp (go-whatsapp-web-multidevice)
-Route::post('/api/webhook/gowa', [\App\Http\Controllers\GoWhatsappWebhookController::class, 'handle'])
-    ->withoutMiddleware([\Illuminate\Foundation\Http\Middleware\VerifyCsrfToken::class])
+Route::match(['get', 'post'], '/api/webhook/gowa', [\App\Http\Controllers\GoWhatsappWebhookController::class, 'handle'])
+    ->withoutMiddleware([
+        \Illuminate\Foundation\Http\Middleware\ValidateCsrfToken::class,
+        \Illuminate\Foundation\Http\Middleware\VerifyCsrfToken::class,
+    ])
     ->name('gowa.webhook');
