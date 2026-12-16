@@ -425,3 +425,17 @@
     .db-detail-btn { display: inline-flex; align-items: center; justify-content: center; padding: 5px 11px; border-radius: 8px; background: #ecfdf5; color: #065f46; font-size: 11px; font-weight: 700; text-decoration: none; transition: background-color 0.15s ease; }
     .db-detail-btn:hover { background: #d1fae5; }
 </style>
+
+<style id="ptsp-hide-role-permission-heading">
+    /* Sembunyikan <h1 class="fi-header-heading"> di seluruh menu Panel Admin */
+    html body.fi-body .fi-header-heading,
+    html body.fi-body .fi-page > .fi-header:not(:has(.fi-header-actions-ctn > *)),
+    html body.fi-body .fi-page-header-main-ctn > .fi-header:not(:has(.fi-header-actions-ctn > *)) {
+        display: none !important;
+    }
+    html body.fi-body .fi-page > .fi-header:has(.fi-header-actions-ctn > *),
+    html body.fi-body .fi-page-header-main-ctn > .fi-header:has(.fi-header-actions-ctn > *) {
+        justify-content: flex-end !important;
+        padding-top: 0 !important;
+    }
+</style>

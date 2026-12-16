@@ -1,4 +1,11 @@
 <x-filament-panels::page>
+    <style id="ptsp-hide-role-header">
+        html body.fi-body .fi-page > .fi-header,
+        html body.fi-body .fi-page-header-main-ctn > .fi-header,
+        html body.fi-body .fi-header-heading {
+            display: none !important;
+        }
+    </style>
     @php
         $roleDescriptions = [
             'Super Admin'    => 'Akses penuh seluruh menu, master layanan, user, dan pengaturan hak akses.',

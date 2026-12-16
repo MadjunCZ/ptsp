@@ -16,7 +16,7 @@ class RolePermissionManager extends Page
     protected static string|BackedEnum|null $navigationIcon = 'heroicon-o-shield-check';
     protected static string|UnitEnum|null $navigationGroup = 'Pengaturan & Akses';
     protected static ?string $navigationLabel = 'Role & Permission';
-    protected static ?string $title = 'Matriks Role & Permission (Preset PTSP)';
+    protected static ?string $title = '';
     protected static ?int $navigationSort = 5;
 
     protected string $view = 'filament.pages.role-permission-manager';
