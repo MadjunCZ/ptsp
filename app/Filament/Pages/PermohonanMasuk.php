@@ -46,10 +46,6 @@ class PermohonanMasuk extends Page
 
     public function mount(): void
     {
-        $detailId = request()->integer('detail');
-        if ($detailId > 0) {
-            $this->openDetailModal($detailId);
-        }
         if ($this->isOperatorSeksiOnly()) {
             $seksi = (string) (auth()->user()?->seksi ?? 'ALL');
             if ($seksi !== '') {
@@ -285,7 +281,7 @@ class PermohonanMasuk extends Page
 
         $this->selectedId        = $permohonan->id;
         $this->editStatus        = $presetStatus ?? (int) ($permohonan->status ?? 1);
-        $this->editCatatan       = (string) ($permohonan->catatan_petugas ?? '');
+        $this->editCatatan       = '';
         $this->dokumenHasilFile  = null;
         $this->existingHasilPath = $permohonan->dokumen_hasil_path;
         $this->existingHasilName = $permohonan->dokumen_hasil_name;
@@ -442,7 +438,7 @@ class PermohonanMasuk extends Page
 
         $permohonan->update([
             'status'             => $targetStatus,
-            'catatan_petugas'    => $catatan !== '' ? $catatan : null,
+            'catatan_petugas'    => $catatan !== '' ? $catatan : ($targetStatus === Permohonan::STATUS_PERBAIKAN ? null : $permohonan->catatan_petugas),
             'dokumen_paths'      => $this->detailDocs,
             'dokumen_hasil_path' => $hasilPath,
             'dokumen_hasil_name' => $hasilName,
