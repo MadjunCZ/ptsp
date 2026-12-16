@@ -22,7 +22,7 @@
     <header class="fv-bar">
         <div style="min-width:0;">
             <div class="fv-title">{{ $title }}</div>
-            <span class="fv-sub">{{ $fileName }} &bull; Tautan aktif 30 menit</span>
+            <span class="fv-sub">{{ $fileName }}</span>
         </div>
         <a href="{{ $downloadUrl }}" class="fv-btn">Unduh Berkas</a>
     </header>
