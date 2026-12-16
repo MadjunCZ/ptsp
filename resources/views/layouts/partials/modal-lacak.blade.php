@@ -92,6 +92,58 @@
 
 @push('scripts')
 <script>
+        window.ptspResolveHasilFileName = function(data) {
+        if (!data) return '-';
+        const invalidLabels = ['dokumen hasil', 'dokumen hasil layanan', '-'];
+        const candidates = [
+            data.dokumen_hasil_name,
+            data.dokumen_hasil && data.dokumen_hasil.file_name,
+            data.dokumen_hasil && data.dokumen_hasil.fileName,
+            data.dokumen_hasil_path,
+            data.dokumen_hasil && data.dokumen_hasil.url,
+            data.dokumen_hasil_url
+        ];
+        for (const raw of candidates) {
+            if (!raw) continue;
+            let clean = String(raw).split(/[\/]/).pop().split('?')[0].trim();
+            try {
+                clean = decodeURIComponent(clean);
+            } catch (e) {}
+            if (clean && !invalidLabels.includes(clean.toLowerCase())) {
+                return clean;
+            }
+        }
+        return 'Dokumen Hasil';
+    };
+
+    window.ptspNormalizeStatusInfo = function(data) {
+        const raw = data ? (data.status_code ?? data.status) : 1;
+        const labelFromServer = data && data.status_label ? String(data.status_label).trim() : '';
+        const str = String(raw ?? '').trim();
+        let code = 1;
+
+        if (raw === 2 || str === '2' || str === 'Diterima (PTSP)') {
+            code = 2;
+        } else if (raw === 3 || str === '3' || str.startsWith('Dalam Proses')) {
+            code = 3;
+        } else if (raw === 4 || str === '4' || str === 'Sudah Ditindaklanjuti') {
+            code = 4;
+        } else if (raw === 5 || str === '5' || str === 'Perbaikan') {
+            code = 5;
+        }
+
+        const defaultLabels = {
+            1: 'Menunggu persetujuan (Tim Pelayanan Terpadu Satu Pintu)',
+            2: 'Diterima (PTSP)',
+            3: data && data.seksi ? `Dalam Proses (Seksi ${data.seksi})` : 'Dalam Proses (Seksi)',
+            4: 'Sudah Ditindaklanjuti',
+            5: 'Perbaikan'
+        };
+
+        const label = labelFromServer || (!/^[1-5]$/.test(str) && str !== '' ? str : defaultLabels[code]);
+        return { code, label };
+    };
+
     function openTrackModal(prefillTicket = '', prefillWa = '') {
         const modal = document.getElementById('trackModal');
         const ticketInput = document.getElementById('trackTicketInput') || modal?.querySelector('input[name="no_tiket"]');
@@ -206,7 +258,7 @@
 
             const hasilBox = document.getElementById('trackDokHasilBox');
             if (d.dokumen_hasil_url) {
-                document.getElementById('trackDokHasilName').textContent = d.dokumen_hasil_nama || 'Dokumen Hasil';
+                document.getElementById('trackDokHasilName').textContent = window.ptspResolveHasilFileName(data);
                 document.getElementById('trackDokHasilLink').href = d.dokumen_hasil_url;
                 hasilBox.classList.remove('hidden');
             } else {

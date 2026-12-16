@@ -146,31 +146,34 @@ class PtspController extends Controller
         }
     }
 
+    /**
+     * Melacak status permohonan berdasarkan verifikasi kombinasi No. Tiket dan No. WhatsApp.
+     */
     public function lacak(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'no_tiket' => ['required', 'string', 'max:40'],
+            'no_tiket' => ['required', 'string', 'max:30'],
             'no_wa'    => ['required', 'string', 'min:9', 'max:25'],
         ]);
 
         $ticketCode   = strtoupper(trim($validated['no_tiket']));
         $normalizedWa = $this->normalizePhone($validated['no_wa']);
 
-        $permohonan = Permohonan::with(['layanan', 'logs'])
+        $permohonan = Permohonan::with('layanan')
             ->where('no_tiket', $ticketCode)
             ->first();
 
         if (! $permohonan) {
             return response()->json([
                 'success' => false,
-                'message' => 'Nomor tiket tidak ditemukan. Periksa kembali kode tiket Anda.',
+                'message' => 'Nomor tiket layanan tidak ditemukan. Periksa kembali kode tiket Anda.',
             ], 404);
         }
 
         if ($this->normalizePhone($permohonan->no_wa) !== $normalizedWa) {
             return response()->json([
                 'success' => false,
-                'message' => 'No. WhatsApp tidak sesuai dengan data pendaftaran untuk tiket tersebut.',
+                'message' => 'No. WhatsApp tidak sesuai dengan data pendaftaran untuk tiket ini.',
             ], 422);
         }
 
@@ -180,22 +183,37 @@ class PtspController extends Controller
             ['no_tiket' => $permohonan->no_tiket]
         );
 
-        $perbaikanUrl = null;
-        $berkasPerbaikan = [];
-        if ($permohonan->status === Permohonan::STATUS_PERBAIKAN) {
-            $perbaikanUrl = app(\App\Services\GoWhatsappService::class)->buildPerbaikanUrl($permohonan->no_tiket);
-            $docs = is_array($permohonan->dokumen_paths) ? $permohonan->dokumen_paths : [];
-            $flagged = array_values(array_filter($docs, fn ($d) => ($d['status'] ?? '') === 'revision'));
-            $berkasPerbaikan = count($flagged) > 0 ? $flagged : $docs;
+        $statusInt = class_exists(\App\Enums\PermohonanStatus::class)
+            ? \App\Enums\PermohonanStatus::normalizeToInt($permohonan->status)
+            : (int) $permohonan->status;
+
+        $seksiLabel = str_replace('_', ' ', (string) ($permohonan->layanan?->kategori_seksi ?? 'PTSP'));
+        $statusText = $permohonan->status_label
+            ?? (\App\Models\Permohonan::statusLabel($statusInt, $seksiLabel));
+
+        // Pastikan nama dokumen hasil selalu berupa nama file asli (bukan path maupun teks 'Dokumen Hasil')
+        $hasilPath = trim((string) ($permohonan->dokumen_hasil_path ?? ''));
+        $hasilName = trim((string) ($permohonan->dokumen_hasil_name ?? ''));
+        if ($hasilName !== '') {
+            $hasilName = basename(str_replace('\\', '/', $hasilName));
+        }
+        if (
+            ($hasilName === '' || in_array(strtolower($hasilName), ['dokumen hasil', 'dokumen hasil layanan', '-'], true))
+            && $hasilPath !== ''
+        ) {
+            $hasilName = basename(str_replace('\\', '/', $hasilPath));
         }
 
-        $dokumenHasilUrl = null;
-        if ($permohonan->status === Permohonan::STATUS_SELESAI && ! empty($permohonan->dokumen_hasil_path)) {
-            $dokumenHasilUrl = URL::temporarySignedRoute(
-                'ptsp.hasil.download',
-                now()->addHours(12),
-                ['no_tiket' => $permohonan->no_tiket]
-            );
+        $hasilUrl = null;
+        if ($hasilPath !== '') {
+            $hasilUrl = Storage::disk('public')->exists($hasilPath)
+                ? Storage::disk('public')->url($hasilPath)
+                : asset('storage/' . ltrim($hasilPath, '/'));
+        }
+
+        $perbaikanUrl = null;
+        if ($statusInt === 5 && class_exists(\App\Services\GoWhatsappService::class)) {
+            $perbaikanUrl = app(\App\Services\GoWhatsappService::class)->buildPerbaikanUrl($permohonan->no_tiket);
         }
 
         return response()->json([
@@ -204,21 +222,28 @@ class PtspController extends Controller
                 'no_tiket'           => $permohonan->no_tiket,
                 'nama_lengkap'       => $permohonan->nama_lengkap,
                 'no_wa'              => $permohonan->no_wa,
-                'layanan'            => $permohonan->seksi_label . ' — ' . ($permohonan->layanan->nama ?? '-'),
-                'status'             => $permohonan->display_status,
-                'status_raw'         => $permohonan->status,
+                'seksi'              => $seksiLabel,
+                'layanan'            => $permohonan->layanan->nama ?? '-',
+                'estimasi_sla'       => $permohonan->layanan->estimasi_sla ?? '-',
+                'status'             => $statusText,
+                'status_code'        => $statusInt,
+                'status_label'       => $statusText,
                 'catatan_petugas'    => $permohonan->catatan_petugas,
-                'diperbarui'         => $permohonan->updated_at->format('d M Y, H:i') . ' WIB',
+                'tanggal_ajuan'      => $permohonan->created_at?->translatedFormat('d M Y, H:i') . ' WIB',
+                'diperbarui'         => $permohonan->updated_at?->translatedFormat('d M Y, H:i') . ' WIB',
                 'tanda_terima_url'   => $tandaTerimaUrl,
                 'perbaikan_url'      => $perbaikanUrl,
-                'berkas_perbaikan'   => $berkasPerbaikan,
-                'dokumen_hasil_url'  => $dokumenHasilUrl,
-                'dokumen_hasil_nama' => $permohonan->dokumen_hasil_nama ?: basename((string) $permohonan->dokumen_hasil_path),
-                'riwayat'            => $permohonan->logs->map(fn ($log) => [
-                    'status'     => $log->status,
-                    'waktu'      => $log->created_at->format('d M Y, H:i') . ' WIB',
-                    'keterangan' => $log->keterangan,
-                ])->values(),
+                'dokumen_hasil_path' => $hasilPath !== '' ? $hasilPath : null,
+                'dokumen_hasil_name' => $hasilName !== '' ? $hasilName : null,
+                'dokumen_hasil_url'  => $hasilUrl,
+                'dokumen_hasil'      => $hasilPath !== '' ? [
+                    'label'     => 'Dokumen Hasil Layanan',
+                    'file_name' => $hasilName,
+                    'fileName'  => $hasilName,
+                    'url'       => $hasilUrl,
+                ] : null,
+                'dokumen_paths'      => is_array($permohonan->dokumen_paths) ? $permohonan->dokumen_paths : [],
+                'riwayat_status'     => is_array($permohonan->riwayat_status) ? $permohonan->riwayat_status : [],
             ],
         ]);
     }
