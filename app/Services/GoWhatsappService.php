@@ -193,7 +193,7 @@ class GoWhatsappService
             . "• *Seksi:* {$seksiLabel}\n"
             . "• *Layanan:* {$layananNama}\n"
             . "• *Estimasi SLA:* {$estimasiSla}\n"
-            . "• *Status:* {$permohonan->status}\n\n"
+            . "• *Status:* " . $this->resolveStatusLabel($permohonan) . "\n\n"
             . "Lacak progres kapan saja melalui:\n{$lacakUrl}\n\n"
             . "Unduh Tanda Terima Pendaftaran:\n{$tandaTerimaUrl}\n\n"
             . "_Pesan otomatis PTSP Kemenag Kab. Nganjuk._";
@@ -239,10 +239,8 @@ class GoWhatsappService
         $layananNama = $permohonan->layanan->nama ?? '-';
         $seksiLabel  = str_replace('_', ' ', $permohonan->layanan->kategori_seksi ?? 'PTSP');
         $lacakUrl    = $this->buildLacakUrl($permohonan);
-
-        $statusLabel = $permohonan->status === 'Dalam Proses (Seksi)'
-            ? "Dalam Proses (Seksi {$seksiLabel})"
-            : $permohonan->status;
+        $statusInt   = $this->normalizeStatusCode($permohonan->status);
+        $statusLabel = $this->resolveStatusLabel($permohonan);
 
         $pesan = "Assalamu'alaikum Wr. Wb.\n"
             . "Yth. *{$permohonan->nama_lengkap}*,\n\n"
@@ -253,10 +251,10 @@ class GoWhatsappService
             . "• *Status Terbaru:* *{$statusLabel}*\n";
 
         if (! empty($permohonan->catatan_petugas)) {
-            $pesan .= "• *Catatan Petugas:* {$permohonan->catatan_petugas}\n";
+            $pesan .= "• *Catatan:* {$permohonan->catatan_petugas}\n";
         }
 
-        if ($permohonan->status === 'Perbaikan') {
+        if ($statusInt === 5) {
             $perbaikanUrl = $this->buildPerbaikanUrl($permohonan->no_tiket);
 
             $pesan .= "\nSilakan unggah ulang berkas perbaikan melalui tautan berikut:\n{$perbaikanUrl}\n";
@@ -268,7 +266,7 @@ class GoWhatsappService
 
         $hasilPath = $permohonan->dokumen_hasil_path ?? null;
         if (
-            $permohonan->status === 'Sudah Ditindaklanjuti'
+            $statusInt === 4
             && ! empty($hasilPath)
             && Storage::disk('public')->exists($hasilPath)
         ) {
@@ -338,5 +336,56 @@ class GoWhatsappService
         $signature = hash_hmac('sha256', $toSign, (string) config('app.key'));
 
         return $toSign . '&signature=' . $signature;
+    }
+
+    /**
+     * Mengonversi status (integer 1-5 maupun string) menjadi kode integer valid.
+     */
+    public function normalizeStatusCode(int|string|null $status): int
+    {
+        if (class_exists(\App\Enums\PermohonanStatus::class)) {
+            return \App\Enums\PermohonanStatus::normalizeToInt($status);
+        }
+
+        if (is_int($status)) {
+            return ($status >= 1 && $status <= 5) ? $status : 1;
+        }
+
+        $val = trim((string) $status);
+        if (is_numeric($val)) {
+            $num = (int) $val;
+            return ($num >= 1 && $num <= 5) ? $num : 1;
+        }
+
+        return match (true) {
+            $val === 'Diterima (PTSP)'          => 2,
+            str_starts_with($val, 'Dalam Proses') => 3,
+            $val === 'Sudah Ditindaklanjuti'    => 4,
+            $val === 'Perbaikan'                => 5,
+            default                             => 1,
+        };
+    }
+
+    /**
+     * Mengembalikan label teks bahasa Indonesia untuk status permohonan
+     * (tidak pernah mengembalikan angka integer mentah).
+     */
+    public function resolveStatusLabel(Permohonan $permohonan): string
+    {
+        $permohonan->loadMissing('layanan');
+        $seksiLabel = str_replace('_', ' ', (string) ($permohonan->layanan->kategori_seksi ?? 'PTSP'));
+        $code       = $this->normalizeStatusCode($permohonan->status);
+
+        if (method_exists(Permohonan::class, 'statusLabel')) {
+            return Permohonan::statusLabel($code, $seksiLabel);
+        }
+
+        return match ($code) {
+            2       => 'Diterima (PTSP)',
+            3       => "Dalam Proses (Seksi {$seksiLabel})",
+            4       => 'Sudah Ditindaklanjuti',
+            5       => 'Perbaikan',
+            default => 'Menunggu persetujuan (Tim Pelayanan Terpadu Satu Pintu)',
+        };
     }
 }
