@@ -56,8 +56,7 @@
         {{-- Header Atas + Tombol Aksi Utama (Identik Template) --}}
         <div class="ml-top">
             <div>
-                <h2 style="margin:0;font-size:16px;font-weight:800;color:#0f172a;">Master Layanan (Skema Filament v5)</h2>
-                <p style="margin:3px 0 0 0;font-size:12px;color:#64748b;">Perubahan status aktif/nonaktif atau tambah layanan langsung tersinkronisasi ke portal publik.</p>
+                <p style="margin:3px 0 0 0;font-size:12px;color:#64748b;"></p>
             </div>
             @if ($canManage)
                 <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;">

@@ -499,4 +499,9 @@ class MasterLayanan extends Page
 
         $this->cancelDelete();
     }
+
+    public static function getNavigationGroup(): string | \UnitEnum | null
+    {
+        return 'Pengaturan & Akses';
+    }
 }

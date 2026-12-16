@@ -43,7 +43,7 @@
         <div class="ks-top">
             <div>
                 <p style="margin:0;font-size:12px;color:#64748b;">
-                    Kelola unit kerja / seksi penyelenggara layanan. Perubahan otomatis tampil di Portal Publik, Form Pengajuan, dan Master Layanan.
+
                 </p>
             </div>
             @if ($canManage)

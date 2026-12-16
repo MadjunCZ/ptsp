@@ -13,10 +13,9 @@ use UnitEnum;
 class LaporanStatistik extends Page
 {
     protected static string|BackedEnum|null $navigationIcon = 'heroicon-o-chart-bar';
-    protected static string|UnitEnum|null $navigationGroup = 'PTSP Kemenag Nganjuk';
     protected static ?string $navigationLabel = 'Laporan & Statistik';
     protected static ?string $title = 'Laporan & Statistik';
-    protected static ?int $navigationSort = 3;
+    protected static ?int $navigationSort = 5;
 
     protected string $view = 'filament.pages.laporan-statistik';
 

@@ -15,10 +15,10 @@ use Livewire\Attributes\Computed;
 class KategoriSeksiPage extends Page
 {
     protected static string | \BackedEnum | null $navigationIcon = 'heroicon-o-building-office-2';
-    protected static ?string $navigationLabel = 'Kategori Seksi';
-    protected static ?string $title = 'Kategori Seksi / Penyelenggara';
+    protected static ?string $navigationLabel = 'Master Seksi';
+    protected static ?string $title = 'Master Seksi / Penyelenggara';
     protected static ?string $slug = 'kategori-seksi';
-    protected static ?int $navigationSort = 3;
+    protected static ?int $navigationSort = 1;
 
     protected string $view = 'filament.pages.kategori-seksi';
 
@@ -310,5 +310,10 @@ class KategoriSeksiPage extends Page
             ->title("Kategori \"{$nama}\" berhasil dihapus.")
             ->success()
             ->send();
+    }
+
+    public static function getNavigationGroup(): string | \UnitEnum | null
+    {
+        return 'Pengaturan & Akses';
     }
 }

@@ -8,6 +8,7 @@
             'badge'    => $__meta['tailwind'],
         ];
     }
+    $kategoriList = $kategoriMeta;
 @endphp
 @extends('layouts.ptsp')
 @section('title', 'Beranda — PTSP Kemenag Kabupaten Nganjuk')
