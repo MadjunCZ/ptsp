@@ -93,12 +93,29 @@
 @push('scripts')
 <script>
     function openTrackModal(prefillTicket = '', prefillWa = '') {
-        document.getElementById('trackError')?.classList.add('hidden');
-        document.getElementById('trackResult')?.classList.add('hidden');
-        document.getElementById('trackModal')?.classList.remove('hidden');
-        document.getElementById('trackTicketInput').value = prefillTicket || '';
-        document.getElementById('trackWaInput').value = prefillWa || '';
-        if (prefillTicket && prefillWa) performTracking();
+        const modal = document.getElementById('trackModal');
+        const ticketInput = document.getElementById('trackTicketInput') || modal?.querySelector('input[name="no_tiket"]');
+        const waInput = document.getElementById('trackWaInput') || modal?.querySelector('input[name="no_wa"]');
+        const errBox = document.getElementById('trackError');
+        const revSuccess = document.getElementById('trackRevisionSuccess');
+        const resultBox = document.getElementById('trackResult');
+
+        if (errBox) errBox.classList.add('hidden');
+        if (revSuccess) revSuccess.classList.add('hidden');
+        if (resultBox) resultBox.classList.add('hidden');
+        if (modal) modal.classList.remove('hidden');
+
+        const cleanTicket = String(prefillTicket || '').trim();
+        const cleanWa = String(prefillWa || '').trim();
+
+        if (ticketInput) ticketInput.value = cleanTicket;
+        if (waInput) waInput.value = cleanWa;
+
+        if (cleanTicket && cleanWa && typeof performTracking === 'function') {
+            performTracking();
+        } else if (cleanTicket && !cleanWa && waInput) {
+            setTimeout(() => waInput.focus(), 60);
+        }
     }
     function closeTrackModal() { document.getElementById('trackModal')?.classList.add('hidden'); }
     function fillDemoTrack(ticket, wa) {
@@ -230,5 +247,32 @@
         const lacak = new URLSearchParams(window.location.search).get('lacak');
         if (lacak) openTrackModal(lacak, '');
     });
+
+    // Otomatis buka modal lacak & isi No. Tiket + No. WA jika URL mengandung parameter ?lacak=...&no_wa=...
+    (function initPtspAutoTrackFromQuery() {
+        const runAutoTrack = () => {
+            const params = new URLSearchParams(window.location.search);
+            const lacakCode = (params.get('lacak') || params.get('no_tiket') || params.get('tiket') || '').trim();
+            const waCode = (
+                params.get('no_wa')
+                || params.get('amp;no_wa')
+                || params.get('wa')
+                || params.get('hp')
+                || params.get('no_hp')
+                || ''
+            ).trim();
+
+            if (lacakCode && typeof openTrackModal === 'function') {
+                openTrackModal(lacakCode, waCode);
+            }
+        };
+
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', runAutoTrack);
+        } else {
+            runAutoTrack();
+        }
+        document.addEventListener('livewire:navigated', runAutoTrack);
+    })();
 </script>
 @endpush
