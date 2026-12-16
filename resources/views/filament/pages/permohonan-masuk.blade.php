@@ -704,7 +704,7 @@
                                     style="width:100%;"
                                 />
                                 @error('editCatatan')
-                                    <span style="display:block;font-size:11px;font-weight:700;color:#e11d48;margin-top:3px;">{{ $message }}</span>
+                                    <span style="display:block;font-size:11px;font-weight:700;color:#e11d48;margin-top:3px;"></span>
                                 @enderror
                             </div>
                         </div>
