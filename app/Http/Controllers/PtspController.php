@@ -345,4 +345,76 @@ class PtspController extends Controller
 
         return $code;
     }
+
+    /**
+     * Menampilkan halaman Form Perbaikan Berkas bagi pemohon.
+     */
+    public function perbaikan(Request $request, string $noTiket): View
+    {
+        $permohonan = Permohonan::with('layanan')
+            ->where('no_tiket', strtoupper(trim($noTiket)))
+            ->firstOrFail();
+
+        return view('ptsp.perbaikan', [
+            'permohonan'    => $permohonan,
+            'statusKembali' => $permohonan->resolveStatusSebelumPerbaikan(),
+        ]);
+    }
+
+    /**
+     * Menyimpan berkas revisi pemohon dan mengembalikan status permohonan
+     * ke status sebelum 'Perbaikan'.
+     */
+    public function storePerbaikan(Request $request, string $noTiket): JsonResponse
+    {
+        $permohonan = Permohonan::with('layanan')
+            ->where('no_tiket', strtoupper(trim($noTiket)))
+            ->firstOrFail();
+
+        $validated = $request->validate([
+            'perihal'            => ['nullable', 'string', 'max:1000'],
+            'keterangan_pemohon' => ['nullable', 'string', 'max:500'],
+            'dokumen_revisi'     => ['required', 'array', 'min:1'],
+            'dokumen_revisi.*'   => ['required', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:5120'],
+        ]);
+
+        $folder        = 'dokumen-ptsp/' . date('Y/m') . '/' . $permohonan->no_tiket;
+        $dokumenPaths  = is_array($permohonan->dokumen_paths) ? $permohonan->dokumen_paths : [];
+        $replacedNames = [];
+
+        foreach ($request->file('dokumen_revisi', []) as $index => $file) {
+            $newPath = $file->store($folder, 'public');
+            $idx     = (int) $index;
+
+            if (isset($dokumenPaths[$idx])) {
+                $replacedNames[]                 = $dokumenPaths[$idx]['label'] ?? ('Dokumen ' . ($idx + 1));
+                $dokumenPaths[$idx]['file_name'] = $file->getClientOriginalName();
+                $dokumenPaths[$idx]['path']      = $newPath;
+                $dokumenPaths[$idx]['status']    = 'revised';
+                $dokumenPaths[$idx]['note']      = '';
+            }
+        }
+
+        $statusTujuan = $permohonan->resolveStatusSebelumPerbaikan();
+        $extraNote    = trim((string) ($validated['keterangan_pemohon'] ?? ''));
+
+        $permohonan->update([
+            'perihal'                  => ! empty($validated['perihal']) ? $validated['perihal'] : $permohonan->perihal,
+            'dokumen_paths'            => $dokumenPaths,
+            'status'                   => $statusTujuan,
+            'status_sebelum_perbaikan' => null,
+            'catatan_petugas'          => $extraNote !== ''
+                ? "[Revisi Pemohon] {$extraNote}"
+                : 'Berkas revisi (' . implode(', ', $replacedNames) . ') telah diunggah ulang oleh pemohon.',
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'message' => "Berkas perbaikan berhasil dikirim. Status kembali ke: {$statusTujuan}.",
+            'data'    => [
+                'no_tiket' => $permohonan->no_tiket,
+                'status'   => $statusTujuan,
+            ],
+        ]);
+    }
 }

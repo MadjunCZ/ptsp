@@ -178,7 +178,7 @@ class GoWhatsappService
         $layananNama = $permohonan->layanan->nama ?? '-';
         $seksiLabel  = str_replace('_', ' ', $permohonan->layanan->kategori_seksi ?? 'PTSP');
         $estimasiSla = $permohonan->layanan->estimasi_sla ?? '3 Hari Kerja';
-        $lacakUrl    = route('ptsp.beranda') . '?lacak=' . urlencode($permohonan->no_tiket);
+        $lacakUrl    = $this->buildLacakUrl($permohonan);
 
         $tandaTerimaUrl = URL::temporarySignedRoute(
             'ptsp.tanda-terima',
@@ -238,7 +238,7 @@ class GoWhatsappService
         $permohonan->loadMissing('layanan');
         $layananNama = $permohonan->layanan->nama ?? '-';
         $seksiLabel  = str_replace('_', ' ', $permohonan->layanan->kategori_seksi ?? 'PTSP');
-        $lacakUrl    = route('ptsp.beranda') . '?lacak=' . urlencode($permohonan->no_tiket);
+        $lacakUrl    = $this->buildLacakUrl($permohonan);
 
         $statusLabel = $permohonan->status === 'Dalam Proses (Seksi)'
             ? "Dalam Proses (Seksi {$seksiLabel})"
@@ -280,6 +280,20 @@ class GoWhatsappService
         }
 
         $this->sendMessage($permohonan->no_wa, $pesan);
+    }
+
+    /**
+     * Membuat tautan pelacakan langsung berisi parameter ?lacak=NO_TIKET&no_wa=NO_HP
+     * agar modal lacak langsung terbuka dan memproses hasil saat diklik dari WhatsApp.
+     */
+    public function buildLacakUrl(Permohonan $permohonan): string
+    {
+        $query = http_build_query([
+            'lacak' => $permohonan->no_tiket,
+            'no_wa' => $permohonan->no_wa,
+        ]);
+
+        return route('ptsp.beranda') . '?' . $query;
     }
 
     /**

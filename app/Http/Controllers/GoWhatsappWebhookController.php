@@ -108,7 +108,7 @@ class GoWhatsappWebhookController extends Controller
                 . "• *Status:* *{$status}*\n"
                 . "• *Diperbarui:* " . $permohonan->updated_at->format('d-m-Y H:i') . " WIB\n"
                 . (! empty($permohonan->catatan_petugas) ? "• *Catatan:* {$permohonan->catatan_petugas}\n" : '')
-                . "\nDetail lengkap: " . route('ptsp.beranda') . '?lacak=' . urlencode($permohonan->no_tiket);
+                . "\nDetail lengkap: " . $gowa->buildLacakUrl($permohonan);
 
             $sent = $gowa->sendMessage($replyTarget, $reply, null, $deviceId ?: null);
             return response()->json(['status' => 'replied', 'sent' => $sent]);
