@@ -438,4 +438,95 @@
         justify-content: flex-end !important;
         padding-top: 0 !important;
     }
+
+    /* Sembunyikan <nav class="fi-breadcrumbs"> khusus pada menu User */
+    html body.fi-body[data-ptsp-user-page="1"] nav.fi-breadcrumbs,
+    html body.fi-body[data-ptsp-user-page="1"] .fi-breadcrumbs {
+        display: none !important;
+    }
+
+    /* Gaya tombol buat user pada halaman User selaras dengan .ml-btn.ml-btn-emerald */
+    html body.fi-body[data-ptsp-user-page="1"] a[href*="/admin/users/create"],
+    html body.fi-body[data-ptsp-user-page="1"] button[data-action="create"],
+    html body.fi-body[data-ptsp-user-page="1"] .fi-header-actions-ctn a,
+    html body.fi-body[data-ptsp-user-page="1"] .fi-header-actions-ctn button {
+        display: inline-flex !important;
+        align-items: center !important;
+        justify-content: center !important;
+        padding: 9px 16px !important;
+        font-size: 12px !important;
+        font-weight: 700 !important;
+        line-height: 1.25 !important;
+        border-radius: 10px !important;
+        background-color: #047857 !important;
+        color: #ffffff !important;
+        border: 1px solid #047857 !important;
+        text-decoration: none !important;
+        box-shadow: 0 1px 2px rgba(4, 120, 87, 0.25) !important;
+        transition: background-color 0.15s ease, border-color 0.15s ease !important;
+    }
+    html body.fi-body[data-ptsp-user-page="1"] a[href*="/admin/users/create"]:hover,
+    html body.fi-body[data-ptsp-user-page="1"] button[data-action="create"]:hover,
+    html body.fi-body[data-ptsp-user-page="1"] .fi-header-actions-ctn a:hover,
+    html body.fi-body[data-ptsp-user-page="1"] .fi-header-actions-ctn button:hover {
+        background-color: #065f46 !important;
+        border-color: #065f46 !important;
+        color: #ffffff !important;
+    }
 </style>
+<script id="ptsp-user-breadcrumb-guard">
+    (function syncPtspUserBreadcrumbGuard() {
+        const styleCreateBtn = () => {
+            const path = (window.location.pathname || '').replace(/\/+$/, '');
+            if (!/(?:^|\/)admin\/users(?:\/|$)/i.test(path)) return;
+
+            const targets = document.querySelectorAll(
+                'a[href*="/admin/users/create"], button[data-action="create"], .fi-header-actions-ctn a, .fi-header-actions-ctn button'
+            );
+            targets.forEach((el) => {
+                el.classList.add('ml-btn', 'ml-btn-emerald');
+                el.style.setProperty('padding', '9px 16px', 'important');
+                el.style.setProperty('font-size', '12px', 'important');
+                el.style.setProperty('font-weight', '700', 'important');
+                el.style.setProperty('border-radius', '10px', 'important');
+                el.style.setProperty('background-color', '#047857', 'important');
+                el.style.setProperty('color', '#ffffff', 'important');
+
+                if (el.tagName === 'BUTTON' && !el.closest('form') && !el.getAttribute('wire:click')) {
+                    const createLink = document.querySelector('a[href*="/admin/users/create"]');
+                    const targetHref = (createLink && createLink.getAttribute('href')) || '/admin/users/create';
+                    if (!el.dataset.ptspCreateBound) {
+                        el.dataset.ptspCreateBound = '1';
+                        el.addEventListener('click', (ev) => {
+                            if (el.type === 'submit') return;
+                            ev.preventDefault();
+                            window.location.href = targetHref;
+                        });
+                    }
+                }
+            });
+        };
+
+        const updateAttr = () => {
+            const path = (window.location.pathname || '').replace(/\/+$/, '');
+            const isUserRoute = /(?:^|\/)admin\/users(?:\/|$)/i.test(path);
+            if (isUserRoute) {
+                document.body.setAttribute('data-ptsp-user-page', '1');
+                document.querySelectorAll('nav.fi-breadcrumbs, .fi-breadcrumbs').forEach((el) => {
+                    el.style.setProperty('display', 'none', 'important');
+                });
+                styleCreateBtn();
+            } else {
+                document.body.removeAttribute('data-ptsp-user-page');
+            }
+        };
+
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', updateAttr);
+        } else {
+            updateAttr();
+        }
+        document.addEventListener('livewire:navigated', updateAttr);
+        window.addEventListener('popstate', updateAttr);
+    })();
+</script>
