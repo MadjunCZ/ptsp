@@ -358,9 +358,21 @@ class PtspController extends Controller
             ], 410);
         }
 
+        $storeParams = ['no_tiket' => $permohonan->no_tiket];
+        if ($permohonan->updated_at) {
+            $storeParams['v'] = $permohonan->updated_at->timestamp;
+        }
+
+        $submitUrl = \Illuminate\Support\Facades\URL::temporarySignedRoute(
+            'ptsp.perbaikan.store',
+            now()->addDays(2),
+            $storeParams
+        );
+
         return view('ptsp.perbaikan', [
             'permohonan'    => $permohonan,
             'statusKembali' => $permohonan->resolveStatusSebelumPerbaikan(),
+            'submitUrl'     => $submitUrl,
         ]);
     }
 
@@ -373,11 +385,27 @@ class PtspController extends Controller
     {
         $ticketCode = strtoupper(trim($noTiket));
 
+        // Normalisasi jika klien mengirim file menggunakan nama field alternatif
+        if (! $request->hasFile('dokumen_revisi')) {
+            foreach (['dokumen', 'dokumen_perbaikan', 'berkas_revisi', 'revisi', 'files'] as $altKey) {
+                if ($request->hasFile($altKey)) {
+                    $altFiles = $request->file($altKey);
+                    $request->files->set('dokumen_revisi', is_array($altFiles) ? $altFiles : [$altFiles]);
+                    break;
+                }
+            }
+        }
+
         $validated = $request->validate([
             'perihal'            => ['nullable', 'string', 'max:1000'],
             'keterangan_pemohon' => ['nullable', 'string', 'max:500'],
             'dokumen_revisi'     => ['required', 'array', 'min:1'],
             'dokumen_revisi.*'   => ['required', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:5120'],
+        ], [
+            'dokumen_revisi.required'   => 'Mohon pilih minimal satu berkas perbaikan untuk diunggah ulang.',
+            'dokumen_revisi.*.required' => 'Berkas perbaikan wajib dipilih sebelum dikirim.',
+            'dokumen_revisi.*.mimes'    => 'Format berkas perbaikan harus PDF, JPG, atau PNG.',
+            'dokumen_revisi.*.max'      => 'Ukuran maksimal setiap berkas perbaikan adalah 5 MB.',
         ]);
 
         $permohonan = DB::transaction(function () use ($request, $ticketCode, $validated) {
@@ -393,24 +421,65 @@ class PtspController extends Controller
             $folder        = 'dokumen-ptsp/' . date('Y/m') . '/' . $locked->no_tiket;
             $dokumenPaths  = is_array($locked->dokumen_paths) ? $locked->dokumen_paths : [];
             $replacedNames = [];
+            $uploadedFiles = $request->file('dokumen_revisi', []);
 
-            foreach ($request->file('dokumen_revisi', []) as $index => $file) {
+            // Kumpulkan indeks berkas yang ditandai 'revision' sebagai fallback pemetaan
+            $revisionIndices = [];
+            foreach ($dokumenPaths as $dIdx => $dItem) {
+                if (($dItem['status'] ?? '') === 'revision') {
+                    $revisionIndices[] = (int) $dIdx;
+                }
+            }
+            $fallbackCursor = 0;
+
+            foreach ($uploadedFiles as $index => $file) {
                 $newPath = $file->store($folder, 'public');
                 $idx     = (int) $index;
 
+                if (
+                    ! isset($dokumenPaths[$idx])
+                    || (! empty($revisionIndices) && ! in_array($idx, $revisionIndices, true) && isset($revisionIndices[$fallbackCursor]))
+                ) {
+                    if (isset($revisionIndices[$fallbackCursor])) {
+                        $idx = $revisionIndices[$fallbackCursor];
+                        $fallbackCursor++;
+                    }
+                }
+
                 if (isset($dokumenPaths[$idx])) {
-                    $replacedNames[]                 = $dokumenPaths[$idx]['label'] ?? ('Dokumen ' . ($idx + 1));
-                    $dokumenPaths[$idx]['file_name'] = $file->getClientOriginalName();
-                    $dokumenPaths[$idx]['path']      = $newPath;
-                    $dokumenPaths[$idx]['status']    = 'revised';
-                    $dokumenPaths[$idx]['note']      = '';
+                    $prevName                                 = $dokumenPaths[$idx]['file_name'] ?? null;
+                    $replacedNames[]                          = $dokumenPaths[$idx]['label'] ?? ('Dokumen ' . ($idx + 1));
+                    $dokumenPaths[$idx]['previous_file_name'] = $prevName;
+                    $dokumenPaths[$idx]['file_name']          = $file->getClientOriginalName();
+                    $dokumenPaths[$idx]['path']               = $newPath;
+                    $dokumenPaths[$idx]['status']             = 'revised';
+                    $dokumenPaths[$idx]['note']               = '';
+                } else {
+                    $replacedNames[] = $file->getClientOriginalName();
+                    $dokumenPaths[]  = [
+                        'label'     => 'Berkas Perbaikan',
+                        'file_name' => $file->getClientOriginalName(),
+                        'path'      => $newPath,
+                        'status'    => 'revised',
+                        'note'      => '',
+                    ];
                 }
             }
 
             $statusTujuan = $locked->resolveStatusSebelumPerbaikan();
             $extraNote    = trim((string) ($validated['keterangan_pemohon'] ?? ''));
 
-            $locked->update([
+            $seksiLabel = str_replace('_', ' ', (string) ($locked->layanan?->kategori_seksi ?? 'Seksi'));
+            $statusText = Permohonan::statusLabel($statusTujuan, $seksiLabel);
+            $riwayat    = is_array($locked->riwayat_status) ? $locked->riwayat_status : [];
+            $riwayat[]  = [
+                'status'     => $statusText,
+                'waktu'      => now()->translatedFormat('d M Y, H:i') . ' WIB',
+                'keterangan' => 'Pemohon mengunggah ulang berkas: ' . implode(', ', $replacedNames)
+                    . ($extraNote !== '' ? " — \"{$extraNote}\"" : ''),
+            ];
+
+            $updatePayload = [
                 'perihal'                  => ! empty($validated['perihal']) ? $validated['perihal'] : $locked->perihal,
                 'dokumen_paths'            => $dokumenPaths,
                 'status'                   => $statusTujuan,
@@ -418,7 +487,13 @@ class PtspController extends Controller
                 'catatan_petugas'          => $extraNote !== ''
                     ? "[Revisi Pemohon] {$extraNote}"
                     : 'Berkas revisi (' . implode(', ', $replacedNames) . ') telah diunggah ulang oleh pemohon.',
-            ]);
+            ];
+
+            if (\Illuminate\Support\Facades\Schema::hasColumn('permohonans', 'riwayat_status')) {
+                $updatePayload['riwayat_status'] = $riwayat;
+            }
+
+            $locked->update($updatePayload);
 
             return $locked->fresh(['layanan']);
         });
