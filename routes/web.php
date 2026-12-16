@@ -24,6 +24,13 @@ Route::post('/perbaikan/{no_tiket}', [PtspController::class, 'submitPerbaikan'])
 Route::get('/unduh-hasil/{no_tiket}', [PtspController::class, 'downloadHasil'])
     ->name('ptsp.hasil.download')
     ->middleware('signed');
+// Halaman & Submit Perbaikan Berkas (Tautan Bertanda Tangan Sekali Pakai)
+Route::get('/perbaikan/{no_tiket}', [\App\Http\Controllers\PtspController::class, 'perbaikan'])
+    ->name('ptsp.perbaikan')
+    ->middleware('signed');
+Route::post('/perbaikan/{no_tiket}', [\App\Http\Controllers\PtspController::class, 'storePerbaikan'])
+    ->name('ptsp.perbaikan.store')
+    ->middleware('signed');
 
 // Webhook Go WhatsApp (go-whatsapp-web-multidevice)
 Route::match(['get', 'post'], '/api/webhook/gowa', [\App\Http\Controllers\GoWhatsappWebhookController::class, 'handle'])
@@ -32,11 +39,3 @@ Route::match(['get', 'post'], '/api/webhook/gowa', [\App\Http\Controllers\GoWhat
         \Illuminate\Foundation\Http\Middleware\VerifyCsrfToken::class,
     ])
     ->name('gowa.webhook');
-
-// Halaman & Submit Perbaikan Berkas (Tautan Bertanda Tangan Sekali Pakai)
-Route::get('/perbaikan/{no_tiket}', [\App\Http\Controllers\PtspController::class, 'perbaikan'])
-    ->name('ptsp.perbaikan')
-    ->middleware('signed');
-Route::post('/perbaikan/{no_tiket}', [\App\Http\Controllers\PtspController::class, 'storePerbaikan'])
-    ->name('ptsp.perbaikan.store')
-    ->middleware('signed');

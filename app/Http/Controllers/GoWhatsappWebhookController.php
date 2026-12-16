@@ -96,8 +96,46 @@ class GoWhatsappWebhookController extends Controller
                 return response()->json(['status' => 'ticket_not_found', 'replied' => $sent]);
             }
 
+            // Verifikasi nomor WhatsApp pengirim harus sesuai dengan no_wa permohonan
+            $senderCandidates = [];
+            foreach ([$from, $chatId, (string) ($msgData['sender'] ?? ''), (string) ($payload['sender_id'] ?? '')] as $rawSender) {
+                $rawSender = trim($rawSender);
+                if ($rawSender === '' || str_ends_with($rawSender, '@lid')) {
+                    continue;
+                }
+                $jidUser = explode('@', $rawSender)[0];
+                $jidUser = explode(':', $jidUser)[0];
+                $norm = $gowa->formatPhone($jidUser);
+                if ($norm !== '') {
+                    $senderCandidates[] = $norm;
+                }
+            }
+
+            $registeredPhone = $gowa->formatPhone((string) $permohonan->no_wa);
+            $isPhoneMatched = ! empty($senderCandidates)
+                && $registeredPhone !== ''
+                && in_array($registeredPhone, $senderCandidates, true);
+
+            if (! $isPhoneMatched) {
+                Log::warning('GoWA Webhook: Nomor WA pengirim tidak cocok dengan tiket', [
+                    'ticket'     => $ticket,
+                    'candidates' => $senderCandidates,
+                    'registered' => $registeredPhone,
+                ]);
+
+                $sent = $gowa->sendMessage(
+                    $replyTarget,
+                    "Maaf, nomor WhatsApp Anda tidak sesuai dengan nomor yang terdaftar pada tiket *{$ticket}*.\nDemi keamanan data, pengecekan status hanya dapat dilakukan melalui nomor WhatsApp pemohon yang terdaftar saat pengajuan.",
+                    null,
+                    $deviceId ?: null
+                );
+                return response()->json(['status' => 'phone_mismatch', 'replied' => $sent]);
+            }
+
             $seksi  = str_replace('_', ' ', $permohonan->layanan->kategori_seksi ?? 'PTSP');
-            $status = $permohonan->status_label;
+            $status = $permohonan->status === 'Dalam Proses (Seksi)'
+                ? "Dalam Proses (Seksi {$seksi})"
+                : $permohonan->status;
 
             $reply = "*INFO STATUS LAYANAN PTSP KEMENAG NGANJUK*\n\n"
                 . "• *No. Tiket:* `{$permohonan->no_tiket}`\n"
