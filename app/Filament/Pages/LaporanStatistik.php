@@ -105,7 +105,7 @@ class LaporanStatistik extends Page
             ['key' => Permohonan::STATUS_DITERIMA,  'label' => 'Diterima PTSP',  'color' => '#0ea5e9', 'count' => $diterima],
             ['key' => Permohonan::STATUS_PROSES,    'label' => 'Dalam Proses',   'color' => '#6366f1', 'count' => $proses],
             ['key' => Permohonan::STATUS_SELESAI,   'label' => 'Ditindaklanjuti','color' => '#10b981', 'count' => $selesai],
-            ['key' => Permohonan::STATUS_PERBAIKAN, 'label' => 5,      'color' => '#f43f5e', 'count' => $perbaikan],
+            ['key' => Permohonan::STATUS_PERBAIKAN, 'label' => 'Perbaikan',      'color' => '#f43f5e', 'count' => $perbaikan],
         ];
 
         $byDate = $apps

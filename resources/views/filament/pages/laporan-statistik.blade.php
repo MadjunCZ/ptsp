@@ -162,7 +162,7 @@
                 <span style="display:block;font-size:26px;font-weight:800;color:#4338ca;margin-top:4px;">{{ $r['aktif'] }}</span>
             </div>
             <div class="lp-kpi" style="border-color:#fecdd3;">
-                <span style="display:block;font-size:11px;font-weight:700;color:#be123c;">Perlu Perbaikan</span>
+                <span style="display:block;font-size:11px;font-weight:700;color:#be123c;">Perbaikan</span>
                 <span style="display:block;font-size:26px;font-weight:800;color:#be123c;margin-top:4px;">{{ $r['perbaikan'] }}</span>
             </div>
         </div>

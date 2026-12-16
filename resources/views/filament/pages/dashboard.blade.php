@@ -256,7 +256,7 @@
 
             {{-- Kartu 5: Status Perbaikan --}}
             <div class="db-kpi-card" style="border-color:#fecdd3;">
-                <span style="display:block;font-size:12px;font-weight:700;color:#be123c;">Status Perbaikan</span>
+                <span style="display:block;font-size:12px;font-weight:700;color:#be123c;"> Perbaikan</span>
                 <div class="db-kpi-top">
                     <span class="db-kpi-val" style="color:#e11d48;">{{ $stats['perbaikan'] }}</span>
                     <span class="db-kpi-pill" style="background:#fff1f2;color:#be123c;">Revisi</span>
