@@ -227,51 +227,37 @@ class GoWhatsappService
             }
         }
 
-        $this->sendMessage($permohonan->no_wa, $pesan, "new-{$permohonan->no_tiket}");
+        $this->sendMessage($permohonan->no_wa, $pesan);
     }
 
     /**
-     * Mengirim notifikasi WhatsApp otomatis saat status permohonan diperbarui petugas.
+     * Mengirim notifikasi WhatsApp otomatis setiap kali petugas memperbarui status permohonan.
      */
     public function notifyStatusUpdated(Permohonan $permohonan): void
     {
         $permohonan->loadMissing('layanan');
         $layananNama = $permohonan->layanan->nama ?? '-';
         $seksiLabel  = str_replace('_', ' ', $permohonan->layanan->kategori_seksi ?? 'PTSP');
-        $statusText  = $permohonan->status === 'Dalam Proses (Seksi)'
+        $lacakUrl    = route('ptsp.beranda') . '?lacak=' . urlencode($permohonan->no_tiket);
+
+        $statusLabel = $permohonan->status === 'Dalam Proses (Seksi)'
             ? "Dalam Proses (Seksi {$seksiLabel})"
             : $permohonan->status;
 
-        $lacakUrl = route('ptsp.beranda') . '?lacak=' . urlencode($permohonan->no_tiket);
-        $catatan  = trim((string) ($permohonan->catatan_petugas ?? ''));
-
         $pesan = "Assalamu'alaikum Wr. Wb.\n"
             . "Yth. *{$permohonan->nama_lengkap}*,\n\n"
-            . "Terdapat pembaruan status pada permohonan PTSP Kemenag Kab. Nganjuk Anda:\n\n"
+            . "Terdapat pembaruan status pada permohonan layanan Anda di *PTSP Kemenag Kabupaten Nganjuk*:\n\n"
             . "• *No. Tiket:* `{$permohonan->no_tiket}`\n"
+            . "• *Seksi:* {$seksiLabel}\n"
             . "• *Layanan:* {$layananNama}\n"
-            . "• *Status Terbaru:* *{$statusText}*\n";
+            . "• *Status Terbaru:* *{$statusLabel}*\n";
 
-        if ($catatan !== '') {
-            $pesan .= "• *Catatan Petugas:* {$catatan}\n";
+        if (! empty($permohonan->catatan_petugas)) {
+            $pesan .= "• *Catatan Petugas:* {$permohonan->catatan_petugas}\n";
         }
 
         if ($permohonan->status === 'Perbaikan') {
-            $flaggedDocs = collect($permohonan->dokumen_paths ?? [])
-                ->filter(fn ($d) => ($d['status'] ?? 'valid') === 'revision');
-
-            if ($flaggedDocs->isNotEmpty()) {
-                $pesan .= "\n*Berkas yang perlu diunggah ulang:*\n";
-                foreach ($flaggedDocs as $doc) {
-                    $docName = $doc['label'] ?? 'Dokumen';
-                    $docNote = ! empty($doc['note']) ? " ({$doc['note']})" : '';
-                    $pesan .= "- {$docName}{$docNote}\n";
-                }
-            }
-
-            $perbaikanUrl = Route::has('ptsp.perbaikan')
-                ? URL::temporarySignedRoute('ptsp.perbaikan', now()->addDays(7), ['no_tiket' => $permohonan->no_tiket])
-                : url('/perbaikan/' . urlencode($permohonan->no_tiket));
+            $perbaikanUrl = $this->buildPerbaikanUrl($permohonan->no_tiket);
 
             $pesan .= "\nSilakan unggah ulang berkas perbaikan melalui tautan berikut:\n{$perbaikanUrl}\n";
         } else {
@@ -294,5 +280,49 @@ class GoWhatsappService
         }
 
         $this->sendMessage($permohonan->no_wa, $pesan);
+    }
+
+    /**
+     * Membuat tautan Form Perbaikan bertanda tangan digital (temporary signed URL)
+     * dengan parameter ?expires=...&signature=... yang valid untuk middleware 'signed'.
+     */
+    public function buildPerbaikanUrl(string $noTiket): string
+    {
+        $ticket = trim($noTiket);
+
+        if (Route::has('ptsp.perbaikan')) {
+            return URL::temporarySignedRoute(
+                'ptsp.perbaikan',
+                now()->addDays(7),
+                ['no_tiket' => $ticket]
+            );
+        }
+
+        // Cari route GET yang menangani /perbaikan/{...} meskipun namanya berbeda
+        foreach (Route::getRoutes() as $route) {
+            if (! in_array('GET', $route->methods(), true)) {
+                continue;
+            }
+            $uri = ltrim($route->uri(), '/');
+            if (preg_match('#^perbaikan/\{([^}]+)\}$#', $uri, $m)) {
+                $routeName = $route->getName();
+                $paramName = trim($m[1], '?');
+                if (! empty($routeName)) {
+                    return URL::temporarySignedRoute(
+                        $routeName,
+                        now()->addDays(7),
+                        [$paramName => $ticket]
+                    );
+                }
+            }
+        }
+
+        // Fallback langsung menghasilkan temporary signed URL sesuai standar Laravel
+        $baseUrl   = url('/perbaikan/' . urlencode($ticket));
+        $expires   = now()->addDays(7)->getTimestamp();
+        $toSign    = $baseUrl . '?expires=' . $expires;
+        $signature = hash_hmac('sha256', $toSign, (string) config('app.key'));
+
+        return $toSign . '&signature=' . $signature;
     }
 }
