@@ -1,79 +1,151 @@
-<div id="trackModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto" role="dialog" aria-modal="true" aria-labelledby="trackModalTitle">
+@php
+    $lacakEndpoint = \Illuminate\Support\Facades\Route::has('ptsp.lacak')
+        ? route('ptsp.lacak')
+        : url('/lacak');
+@endphp
+
+{{-- MODAL LACAK STATUS LAYANAN — PTSP KEMENAG KABUPATEN NGANJUK --}}
+<div id="trackModal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
     <div class="bg-white rounded-3xl max-w-lg w-full max-h-[90vh] overflow-y-auto shadow-2xl border border-slate-200 p-5 sm:p-6 my-auto">
         <div class="flex items-center justify-between pb-3 border-b border-slate-100">
             <div>
-                <h2 id="trackModalTitle" class="text-base font-extrabold text-slate-900">Lacak Status Layanan</h2>
+                <h2 class="text-base font-extrabold text-slate-900">Lacak Status Layanan</h2>
                 <p class="text-[11px] text-slate-500">Masukkan No. Tiket &amp; No. WhatsApp untuk cek progres.</p>
             </div>
-            <button type="button" onclick="closeTrackModal()" aria-label="Tutup Modal Lacak" class="p-2 rounded-xl text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition">✕</button>
+            <button type="button" onclick="closeTrackModal()" aria-label="Tutup" class="p-2 rounded-xl text-slate-400 hover:bg-slate-100 hover:text-slate-700 transition">✕</button>
         </div>
 
         <form onsubmit="performTracking(event)" class="mt-4 space-y-2.5">
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                 <div>
                     <label for="trackTicketInput" class="block text-[11px] font-bold text-slate-700 mb-1">Nomor Tiket</label>
-                    <input id="trackTicketInput" type="text" required placeholder="cth: PTSP-NGJ-2026-4821" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-semibold uppercase focus:ring-2 focus:ring-emerald-500 outline-none" />
+                    <input
+                        id="trackTicketInput"
+                        name="no_tiket"
+                        type="text"
+                        required
+                        placeholder="cth: PTSP-NGJ-2026-4821"
+                        class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs font-semibold uppercase focus:ring-2 focus:ring-emerald-500 outline-none"
+                    />
                 </div>
                 <div>
                     <label for="trackWaInput" class="block text-[11px] font-bold text-slate-700 mb-1">No. WhatsApp</label>
-                    <input id="trackWaInput" type="tel" required placeholder="cth: 081234567890" class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-emerald-500 outline-none" />
+                    <input
+                        id="trackWaInput"
+                        name="no_wa"
+                        type="tel"
+                        required
+                        placeholder="cth: 081234567890"
+                        class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 text-xs focus:ring-2 focus:ring-emerald-500 outline-none"
+                    />
                 </div>
             </div>
-            <button id="trackSubmitBtn" type="submit" class="w-full py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold shadow-sm transition disabled:opacity-60">
+            <button
+                id="trackSubmitBtn"
+                type="submit"
+                class="w-full py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold shadow-sm transition disabled:opacity-60"
+            >
                 Cek Status Layanan
             </button>
-            <div class="flex flex-wrap items-center gap-1.5 pt-0.5 text-[11px]">
-                <span class="text-slate-400 font-semibold">Demo cepat:</span>
-                <button type="button" onclick="fillDemoTrack('PTSP-NGJ-2026-4821','081234567890')" class="px-2 py-0.5 rounded-md bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold transition">Proses</button>
-                <button type="button" onclick="fillDemoTrack('PTSP-NGJ-2026-4780','081355667788')" class="px-2 py-0.5 rounded-md bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold transition">Perbaikan</button>
-                <button type="button" onclick="fillDemoTrack('PTSP-NGJ-2026-4799','085611223344')" class="px-2 py-0.5 rounded-md bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-bold transition">Selesai</button>
-            </div>
         </form>
 
+        {{-- Pesan Error Pelacakan --}}
         <div id="trackError" class="hidden mt-3 p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs font-semibold text-rose-700"></div>
 
+        {{-- Notifikasi Sukses Setelah Mengirim Perbaikan --}}
+        <div id="trackRevisionSuccess" class="hidden mt-3 p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs font-semibold text-emerald-800">
+            ✓ Berkas perbaikan Anda telah dikirim dan status permohonan otomatis kembali diproses oleh petugas.
+        </div>
+
+        {{-- Hasil Pelacakan --}}
         <div id="trackResult" class="hidden mt-4 p-4 rounded-2xl bg-slate-50 border border-slate-200/90 space-y-3 text-xs">
             <div class="flex flex-wrap items-start justify-between gap-2 pb-2.5 border-b border-slate-200/80">
                 <div class="min-w-0">
                     <strong id="trackResultTicket" class="block text-sm font-extrabold text-emerald-900">-</strong>
                     <span id="trackResultLayanan" class="block text-xs font-semibold text-slate-700 mt-0.5">-</span>
                     <span class="block text-[11px] text-slate-500 mt-0.5">
-                        Pemohon: <strong id="trackResultPemohon" class="text-slate-700">-</strong> • Diperbarui: <span id="trackResultUpdated" class="font-semibold text-emerald-700">-</span>
+                        Pemohon: <strong id="trackResultPemohon" class="text-slate-700">-</strong> &bull; Diperbarui: <span id="trackResultUpdated" class="font-semibold text-emerald-700">-</span>
                     </span>
                 </div>
                 <span id="trackResultStatus" class="px-2.5 py-0.5 rounded-full border text-[11px] font-bold shrink-0">-</span>
             </div>
 
+            {{-- Stepper Horizontal 4 Tahap --}}
             <div class="bg-white rounded-xl border border-slate-200/80 p-3.5">
-                <div id="trackSimpleStepper" class="grid grid-cols-4 gap-1"></div>
+                <div id="trackSimpleStepper" class="grid grid-cols-4 gap-1 relative"></div>
             </div>
 
+            {{-- Catatan Petugas --}}
             <div id="trackResultCatatanWrap" class="hidden px-3 py-2.5 rounded-xl bg-amber-50/80 border border-amber-200/80 text-[11px] text-amber-950">
-                <span class="font-bold">Catatan:</span> <span id="trackResultCatatan"></span>
+                <span class="font-bold">Catatan Petugas:</span> <span id="trackResultCatatan"></span>
             </div>
 
-            <div id="trackDokHasilBox" class="hidden p-3 rounded-xl bg-emerald-50 border border-emerald-200 flex items-center justify-between gap-2">
-                <div class="min-w-0">
+            {{-- Dokumen Hasil Layanan (Menampilkan Nama Asli File) --}}
+            <div id="trackResultDokumenHasilBox" class="hidden p-3 rounded-xl bg-emerald-50 border border-emerald-200 flex flex-wrap items-center justify-between gap-2">
+                <div class="min-w-0 flex-1">
                     <span class="block text-[10px] font-extrabold uppercase tracking-wider text-emerald-700">Dokumen Hasil Layanan</span>
-                    <span id="trackDokHasilName" class="block font-bold text-emerald-950 truncate">-</span>
+                    <span id="trackResultDokumenHasilName" class="block font-bold text-emerald-950 truncate mt-0.5">-</span>
                 </div>
-                <a id="trackDokHasilLink" href="#" target="_blank" class="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-bold shrink-0 transition">Unduh</a>
+                <div class="flex items-center gap-1.5 shrink-0">
+                    <a
+                        id="trackResultDokumenHasilPreview"
+                        href="#"
+                        target="_blank"
+                        rel="noopener"
+                        class="px-3 py-1.5 rounded-lg bg-white hover:bg-emerald-100 text-emerald-800 font-bold border border-emerald-200 transition"
+                    >
+                        Preview
+                    </a>
+                    <a
+                        id="trackResultDokumenHasilDownload"
+                        href="#"
+                        download
+                        class="px-3 py-1.5 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white font-bold transition"
+                    >
+                        Unduh
+                    </a>
+                </div>
             </div>
 
-            <div id="trackPerbaikanBox" class="hidden p-3.5 rounded-xl bg-rose-50 border border-rose-200 space-y-2.5">
-                <span class="block font-extrabold text-rose-800">Berkas Perlu Diunggah Ulang:</span>
-                <ul id="trackPerbaikanList" class="space-y-1 text-[11px] text-rose-900"></ul>
+            {{-- Kotak Perbaikan Berkas (Muncul saat Status = 5 / Perbaikan) --}}
+            <div id="trackRevisionBox" class="hidden p-3.5 rounded-xl bg-rose-50 border border-rose-200 space-y-2.5">
+                <span class="block text-xs font-extrabold text-rose-800">Berkas Perlu Diunggah Ulang:</span>
+                <ul id="trackRevisionFilesList" class="space-y-1 text-[11px] text-rose-900"></ul>
+                <span id="trackRevisionLinkText" class="hidden"></span>
                 <div class="flex items-center gap-2 pt-0.5">
-                    <a id="trackPerbaikanLink" href="#" class="flex-1 text-center py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold transition">Perbaiki Berkas →</a>
-                    <button type="button" onclick="copyTrackPerbaikanLink()" class="px-3 py-2 rounded-xl bg-white hover:bg-rose-100 border border-rose-200 text-rose-800 font-bold transition shrink-0">Salin Link</button>
+                    <a
+                        id="trackRevisionOpenBtn"
+                        href="#"
+                        class="flex-1 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold text-center transition"
+                    >
+                        Perbaiki Berkas &rarr;
+                    </a>
+                    <button
+                        type="button"
+                        onclick="copyRevisionFormLink()"
+                        class="px-3 py-2 rounded-xl bg-white hover:bg-rose-100 border border-rose-200 text-rose-800 text-xs font-bold transition shrink-0"
+                    >
+                        <span id="copyRevLinkText">Salin Link</span>
+                    </button>
                 </div>
             </div>
 
+            {{-- Unduh Tanda Terima Pendaftaran --}}
             <div class="flex items-center justify-between gap-2 pt-1 border-t border-slate-200/80">
                 <span class="text-[11px] font-semibold text-slate-600">Butuh bukti pendaftaran resmi?</span>
-                <a id="trackReceiptLink" href="#" target="_blank" class="px-3 py-1.5 rounded-lg bg-white hover:bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-bold transition">Unduh Tanda Terima</a>
+                <a
+                    id="trackTandaTerimaLink"
+                    href="#"
+                    target="_blank"
+                    rel="noopener"
+                    class="px-3 py-1.5 rounded-lg bg-white hover:bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-bold transition inline-flex items-center gap-1.5"
+                >
+                    <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M12 10v6m0 0l-3-3m3 3l3-3m2 8H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"/></svg>
+                    Unduh Tanda Terima
+                </a>
             </div>
 
+            {{-- Riwayat & Timestamp --}}
             <details class="group pt-1 border-t border-slate-200/80">
                 <summary class="flex items-center justify-between cursor-pointer list-none text-[11px] font-bold text-slate-600 hover:text-emerald-800 select-none">
                     <span id="trackHistorySummary">Lihat Riwayat &amp; Timestamp</span>
@@ -85,14 +157,28 @@
 
         <div class="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
             <span>Belum punya tiket?</span>
-            <a href="{{ route('ptsp.ajukan') }}" class="font-bold text-emerald-700 hover:underline">Ajukan Permohonan →</a>
+            <a href="{{ \Illuminate\Support\Facades\Route::has('ptsp.ajukan') ? route('ptsp.ajukan') : url('/ajukan') }}" class="font-bold text-emerald-700 hover:underline">
+                Ajukan Permohonan &rarr;
+            </a>
         </div>
     </div>
 </div>
 
 @push('scripts')
 <script>
-        window.ptspResolveHasilFileName = function(data) {
+    const PTSP_LACAK_ENDPOINT = @json($lacakEndpoint);
+    const PTSP_CSRF_FALLBACK = @json(csrf_token());
+
+    window.ptspEscapeHtml = function(str) {
+        return String(str ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;')
+            .replace(/'/g, '&#39;');
+    };
+
+    window.ptspResolveHasilFileName = function(data) {
         if (!data) return '-';
         const invalidLabels = ['dokumen hasil', 'dokumen hasil layanan', '-'];
         const candidates = [
@@ -105,7 +191,7 @@
         ];
         for (const raw of candidates) {
             if (!raw) continue;
-            let clean = String(raw).split(/[\/]/).pop().split('?')[0].trim();
+            let clean = String(raw).split(/[\\/]/).pop().split('?')[0].trim();
             try {
                 clean = decodeURIComponent(clean);
             } catch (e) {}
@@ -116,9 +202,11 @@
         return 'Dokumen Hasil';
     };
 
-    window.ptspNormalizeStatusInfo = function(data) {
-        const raw = data ? (data.status_code ?? data.status) : 1;
-        const labelFromServer = data && data.status_label ? String(data.status_label).trim() : '';
+    window.ptspNormalizeStatusInfo = function(data, rawOverride = null) {
+        const raw = rawOverride !== null ? rawOverride : (data ? (data.status_code ?? data.status) : 1);
+        const labelFromServer = (rawOverride === null && data && data.status_label)
+            ? String(data.status_label).trim()
+            : '';
         const str = String(raw ?? '').trim();
         let code = 1;
 
@@ -144,10 +232,18 @@
         return { code, label };
     };
 
+    function ptspStatusBadgeClass(code) {
+        if (code === 4) return 'bg-emerald-100 text-emerald-800 border-emerald-200';
+        if (code === 3) return 'bg-indigo-100 text-indigo-800 border-indigo-200';
+        if (code === 2) return 'bg-sky-100 text-sky-800 border-sky-200';
+        if (code === 5) return 'bg-rose-100 text-rose-800 border-rose-200';
+        return 'bg-amber-100 text-amber-800 border-amber-200';
+    }
+
     function openTrackModal(prefillTicket = '', prefillWa = '') {
         const modal = document.getElementById('trackModal');
-        const ticketInput = document.getElementById('trackTicketInput') || modal?.querySelector('input[name="no_tiket"]');
-        const waInput = document.getElementById('trackWaInput') || modal?.querySelector('input[name="no_wa"]');
+        const ticketInput = document.getElementById('trackTicketInput');
+        const waInput = document.getElementById('trackWaInput');
         const errBox = document.getElementById('trackError');
         const revSuccess = document.getElementById('trackRevisionSuccess');
         const resultBox = document.getElementById('trackResult');
@@ -163,142 +259,306 @@
         if (ticketInput) ticketInput.value = cleanTicket;
         if (waInput) waInput.value = cleanWa;
 
-        if (cleanTicket && cleanWa && typeof performTracking === 'function') {
+        if (cleanTicket && cleanWa) {
             performTracking();
         } else if (cleanTicket && !cleanWa && waInput) {
             setTimeout(() => waInput.focus(), 60);
         }
     }
-    function closeTrackModal() { document.getElementById('trackModal')?.classList.add('hidden'); }
-    function fillDemoTrack(ticket, wa) {
-        document.getElementById('trackTicketInput').value = ticket;
-        document.getElementById('trackWaInput').value = wa;
-        performTracking();
+
+    function closeTrackModal() {
+        const modal = document.getElementById('trackModal');
+        if (modal) modal.classList.add('hidden');
     }
-    function copyTrackPerbaikanLink() {
-        const href = document.getElementById('trackPerbaikanLink')?.href || '';
-        if (!href || href === '#') return;
+
+    function copyRevisionFormLink() {
+        const link = (document.getElementById('trackRevisionLinkText')?.textContent || '').trim();
+        if (!link) return;
         try {
-            const ta = document.createElement('textarea');
-            ta.value = href; ta.style.position = 'fixed'; ta.style.opacity = '0';
-            document.body.appendChild(ta); ta.select(); document.execCommand('copy'); document.body.removeChild(ta);
-            showToast('Tautan Form Perbaikan berhasil disalin.');
+            if (navigator.clipboard && navigator.clipboard.writeText) {
+                navigator.clipboard.writeText(link);
+            } else {
+                const ta = document.createElement('textarea');
+                ta.value = link;
+                ta.style.position = 'fixed';
+                ta.style.opacity = '0';
+                document.body.appendChild(ta);
+                ta.select();
+                document.execCommand('copy');
+                document.body.removeChild(ta);
+            }
+            const labelEl = document.getElementById('copyRevLinkText');
+            if (labelEl) labelEl.textContent = 'Tersalin ✓';
+            if (typeof showToast === 'function') showToast('Tautan Form Perbaikan berhasil disalin.');
         } catch (e) {}
-    }
-    function escTrack(str) {
-        return String(str ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
     }
 
     async function performTracking(event) {
-        if (event && event.preventDefault) event.preventDefault();
-        const errBox = document.getElementById('trackError');
-        const resBox = document.getElementById('trackResult');
-        const btn = document.getElementById('trackSubmitBtn');
-        const csrf = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || '';
+        if (event && typeof event.preventDefault === 'function') {
+            event.preventDefault();
+        }
 
-        errBox.classList.add('hidden');
-        resBox.classList.add('hidden');
-        btn.disabled = true;
-        btn.textContent = 'Memeriksa status...';
+        const ticketInput = document.getElementById('trackTicketInput');
+        const waInput = document.getElementById('trackWaInput');
+        const errBox = document.getElementById('trackError');
+        const resultBox = document.getElementById('trackResult');
+        const submitBtn = document.getElementById('trackSubmitBtn');
+
+        const noTiket = (ticketInput?.value || '').trim().toUpperCase();
+        const noWa = (waInput?.value || '').trim();
+
+        if (errBox) errBox.classList.add('hidden');
+        if (resultBox) resultBox.classList.add('hidden');
+
+        if (!noTiket || !noWa) {
+            if (errBox) {
+                errBox.textContent = 'Mohon isi Nomor Tiket dan No. WhatsApp terlebih dahulu.';
+                errBox.classList.remove('hidden');
+            }
+            return;
+        }
+
+        if (submitBtn) {
+            submitBtn.disabled = true;
+            submitBtn.textContent = 'Melacak Status...';
+        }
+
+        let response;
+        let payload;
 
         try {
-            const resp = await fetch(@json(route('ptsp.lacak')), {
+            const csrfToken = document.querySelector('meta[name="csrf-token"]')?.getAttribute('content') || PTSP_CSRF_FALLBACK;
+            response = await fetch(PTSP_LACAK_ENDPOINT, {
                 method: 'POST',
-                headers: { 'Content-Type': 'application/json', 'Accept': 'application/json', 'X-CSRF-TOKEN': csrf },
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Accept': 'application/json',
+                    'X-CSRF-TOKEN': csrfToken,
+                    'X-Requested-With': 'XMLHttpRequest'
+                },
                 body: JSON.stringify({
-                    no_tiket: document.getElementById('trackTicketInput').value.trim().toUpperCase(),
-                    no_wa: document.getElementById('trackWaInput').value.trim()
+                    no_tiket: noTiket,
+                    no_wa: noWa
                 })
             });
-            const json = await resp.json();
-            if (!resp.ok || !json.success) {
-                errBox.textContent = json.message || 'Data permohonan tidak ditemukan.';
+
+            const rawText = await response.text();
+            try {
+                payload = JSON.parse(rawText);
+            } catch (parseErr) {
+                throw new Error('Respons server tidak valid (HTTP ' + response.status + ').');
+            }
+        } catch (networkErr) {
+            console.error('Error jaringan / server saat melacak status:', networkErr);
+            if (errBox) {
+                errBox.textContent = networkErr && networkErr.message && networkErr.message.startsWith('Respons server')
+                    ? networkErr.message
+                    : 'Terjadi gangguan koneksi saat melacak status. Silakan coba kembali.';
                 errBox.classList.remove('hidden');
-                return;
             }
-            const d = json.data;
-            document.getElementById('trackResultTicket').textContent = d.no_tiket;
-            document.getElementById('trackResultLayanan').textContent = d.layanan;
-            document.getElementById('trackResultPemohon').textContent = d.nama_lengkap;
-            document.getElementById('trackResultUpdated').textContent = d.diperbarui;
+            if (submitBtn) {
+                submitBtn.disabled = false;
+                submitBtn.textContent = 'Cek Status Layanan';
+            }
+            return;
+        }
 
-            const badge = document.getElementById('trackResultStatus');
-            badge.textContent = d.status;
-            badge.className = 'px-2.5 py-0.5 rounded-full border text-[11px] font-bold shrink-0 ' + (
-                d.status_raw === 4 ? 'bg-emerald-100 text-emerald-800 border-emerald-200' :
-                d.status_raw === 5 ? 'bg-rose-100 text-rose-800 border-rose-200' :
-                d.status_raw === 3 ? 'bg-indigo-100 text-indigo-800 border-indigo-200' :
-                d.status_raw === 2 ? 'bg-sky-100 text-sky-800 border-sky-200' :
-                'bg-amber-100 text-amber-800 border-amber-200'
-            );
+        if (submitBtn) {
+            submitBtn.disabled = false;
+            submitBtn.textContent = 'Cek Status Layanan';
+        }
 
-            const isRev = d.status_raw === 5;
-            const stepNum = d.status_raw === 4 ? 4 : d.status_raw === 3 ? 3 : (d.status_raw === 2 || isRev) ? 2 : 1;
+        if (!response.ok || !payload || !payload.success || !payload.data) {
+            let msg = (payload && payload.message) ? payload.message : 'Data permohonan tidak ditemukan.';
+            if (payload && payload.errors) {
+                const firstErr = Object.values(payload.errors).flat()[0];
+                if (firstErr) msg = firstErr;
+            }
+            if (errBox) {
+                errBox.textContent = msg;
+                errBox.classList.remove('hidden');
+            }
+            return;
+        }
+
+        try {
+            const data = payload.data;
+            const statusInfo = window.ptspNormalizeStatusInfo(data);
+            const statusCode = statusInfo.code;
+            const statusLabel = statusInfo.label;
+
+            const elTicket = document.getElementById('trackResultTicket');
+            const elLayanan = document.getElementById('trackResultLayanan');
+            const elPemohon = document.getElementById('trackResultPemohon');
+            const elUpdated = document.getElementById('trackResultUpdated');
+            const elStatus = document.getElementById('trackResultStatus');
+
+            if (elTicket) elTicket.textContent = data.no_tiket || noTiket;
+            if (elLayanan) {
+                const seksiPrefix = data.seksi ? `${data.seksi} — ` : '';
+                elLayanan.textContent = `${seksiPrefix}${data.layanan || '-'}`;
+            }
+            if (elPemohon) elPemohon.textContent = data.nama_lengkap || '-';
+            if (elUpdated) elUpdated.textContent = data.diperbarui || data.tanggal_ajuan || '-';
+
+            if (elStatus) {
+                elStatus.textContent = statusLabel;
+                elStatus.className = 'px-2.5 py-0.5 rounded-full border text-[11px] font-bold shrink-0 ' + ptspStatusBadgeClass(statusCode);
+            }
+
+            // Stepper 4 tahap
+            const isPerbaikan = statusCode === 5;
+            const activeStep = isPerbaikan ? 2 : statusCode;
             const steps = [
-                { n: 1, l: 'Diajukan' },
-                { n: 2, l: isRev ? 5 : 'Diterima' },
-                { n: 3, l: 'Proses Seksi' },
-                { n: 4, l: 'Selesai' }
+                { num: 1, label: 'Diajukan' },
+                { num: 2, label: isPerbaikan ? 'Perbaikan' : 'Diterima' },
+                { num: 3, label: 'Proses Seksi' },
+                { num: 4, label: 'Selesai' }
             ];
-            document.getElementById('trackSimpleStepper').innerHTML = steps.map(s => {
-                const done = (!isRev && s.n < stepNum) || (d.status_raw === 4 && s.n === 4);
-                const cur = s.n === stepNum;
-                const cls = (isRev && s.n === 2) ? 'bg-rose-600 text-white border-rose-600 ring-4 ring-rose-100' : done ? 'bg-emerald-600 text-white border-emerald-600' : cur ? 'bg-emerald-700 text-white border-emerald-700 ring-4 ring-emerald-100' : 'bg-slate-100 text-slate-400 border-slate-200';
-                const lblCls = (isRev && s.n === 2) ? 'text-rose-700 font-extrabold' : done ? 'text-emerald-800 font-bold' : cur ? 'text-emerald-900 font-extrabold' : 'text-slate-400';
-                return `<div class="flex flex-col items-center text-center px-1"><span class="w-7 h-7 rounded-full border text-[11px] font-extrabold flex items-center justify-center ${cls}">${done ? '✓' : (isRev && s.n === 2 ? '!' : s.n)}</span><span class="mt-1.5 text-[10px] leading-tight ${lblCls}">${s.l}</span></div>`;
-            }).join('');
 
+            const stepperEl = document.getElementById('trackSimpleStepper');
+            if (stepperEl) {
+                stepperEl.innerHTML = steps.map(st => {
+                    const done = !isPerbaikan && st.num < activeStep;
+                    const current = st.num === activeStep;
+                    let circleClass = 'bg-slate-100 text-slate-400 border-slate-200';
+                    let labelClass = 'text-slate-400';
+
+                    if (isPerbaikan && st.num === 2) {
+                        circleClass = 'bg-rose-600 text-white border-rose-600 ring-4 ring-rose-100';
+                        labelClass = 'text-rose-700 font-extrabold';
+                    } else if (done || (statusCode === 4 && st.num === 4)) {
+                        circleClass = 'bg-emerald-600 text-white border-emerald-600';
+                        labelClass = 'text-emerald-800 font-bold';
+                    } else if (current) {
+                        circleClass = 'bg-emerald-700 text-white border-emerald-700 ring-4 ring-emerald-100';
+                        labelClass = 'text-emerald-900 font-extrabold';
+                    }
+
+                    const iconText = (done || (statusCode === 4 && st.num === 4))
+                        ? '✓'
+                        : (isPerbaikan && st.num === 2 ? '!' : String(st.num));
+
+                    return `
+                        <div class="flex flex-col items-center text-center px-1">
+                            <span class="w-7 h-7 rounded-full border text-[11px] font-extrabold flex items-center justify-center ${circleClass}">
+                                ${iconText}
+                            </span>
+                            <span class="mt-1.5 text-[10px] leading-tight ${labelClass}">${st.label}</span>
+                        </div>
+                    `;
+                }).join('');
+            }
+
+            // Catatan Petugas
             const catWrap = document.getElementById('trackResultCatatanWrap');
-            if (d.catatan_petugas) {
-                document.getElementById('trackResultCatatan').textContent = d.catatan_petugas;
-                catWrap.classList.remove('hidden');
-            } else {
-                catWrap.classList.add('hidden');
+            const catText = document.getElementById('trackResultCatatan');
+            if (catWrap && catText) {
+                if (data.catatan_petugas) {
+                    catText.textContent = String(data.catatan_petugas);
+                    catWrap.classList.remove('hidden');
+                } else {
+                    catWrap.classList.add('hidden');
+                }
             }
 
-            const hasilBox = document.getElementById('trackDokHasilBox');
-            if (d.dokumen_hasil_url) {
-                document.getElementById('trackDokHasilName').textContent = window.ptspResolveHasilFileName(data);
-                document.getElementById('trackDokHasilLink').href = d.dokumen_hasil_url;
-                hasilBox.classList.remove('hidden');
-            } else {
-                hasilBox.classList.add('hidden');
+            // Dokumen Hasil Layanan -> Tampilkan Nama File Asli (bukan path maupun teks 'Dokumen Hasil')
+            const hasilBox = document.getElementById('trackResultDokumenHasilBox');
+            const hasilUrl = (data.dokumen_hasil && data.dokumen_hasil.url) || data.dokumen_hasil_url || '';
+            if (hasilBox) {
+                if (hasilUrl) {
+                    const realFileName = window.ptspResolveHasilFileName(data);
+                    const elName = document.getElementById('trackResultDokumenHasilName');
+                    const elPrev = document.getElementById('trackResultDokumenHasilPreview');
+                    const elDown = document.getElementById('trackResultDokumenHasilDownload');
+
+                    if (elName) elName.textContent = realFileName;
+                    if (elPrev) elPrev.href = hasilUrl;
+                    if (elDown) {
+                        elDown.href = hasilUrl;
+                        elDown.setAttribute('download', realFileName);
+                    }
+                    hasilBox.classList.remove('hidden');
+                } else {
+                    hasilBox.classList.add('hidden');
+                }
             }
 
-            const revBox = document.getElementById('trackPerbaikanBox');
-            if (d.perbaikan_url) {
-                document.getElementById('trackPerbaikanLink').href = d.perbaikan_url;
-                document.getElementById('trackPerbaikanList').innerHTML = (d.berkas_perbaikan || []).map(b => `<li class="flex items-start gap-1.5"><span class="text-rose-600 font-bold">•</span><span><strong>${escTrack(b.label)}</strong>${b.note ? ' — ' + escTrack(b.note) : ''}</span></li>`).join('');
-                revBox.classList.remove('hidden');
-            } else {
-                revBox.classList.add('hidden');
+            // Kotak Perbaikan Berkas (Status === 5)
+            const revBox = document.getElementById('trackRevisionBox');
+            if (revBox) {
+                if (statusCode === 5 && data.perbaikan_url) {
+                    const docs = Array.isArray(data.dokumen_paths) ? data.dokumen_paths : [];
+                    const flagged = docs.filter(d => d && d.status === 'revision');
+                    const targetDocs = flagged.length ? flagged : docs;
+                    const revListEl = document.getElementById('trackRevisionFilesList');
+                    if (revListEl) {
+                        revListEl.innerHTML = targetDocs.map(d => {
+                            const lbl = window.ptspEscapeHtml(d.label || d.file_name || 'Berkas Persyaratan');
+                            const note = d.note ? ` — ${window.ptspEscapeHtml(d.note)}` : '';
+                            return `<li class="flex items-start gap-1.5"><span class="text-rose-600 font-bold">&bull;</span><span><strong>${lbl}</strong>${note}</span></li>`;
+                        }).join('');
+                    }
+                    const linkSpan = document.getElementById('trackRevisionLinkText');
+                    const openBtn = document.getElementById('trackRevisionOpenBtn');
+                    const copyLbl = document.getElementById('copyRevLinkText');
+                    if (linkSpan) linkSpan.textContent = data.perbaikan_url;
+                    if (openBtn) openBtn.href = data.perbaikan_url;
+                    if (copyLbl) copyLbl.textContent = 'Salin Link';
+                    revBox.classList.remove('hidden');
+                } else {
+                    revBox.classList.add('hidden');
+                }
             }
 
-            document.getElementById('trackReceiptLink').href = d.tanda_terima_url || '#';
-            const logs = d.riwayat || [];
-            document.getElementById('trackHistorySummary').textContent = `Lihat Riwayat & Timestamp (${logs.length} aktivitas)`;
-            document.getElementById('trackHistoryList').innerHTML = logs.map(r => `
-                <li class="relative">
-                    <span class="w-2 h-2 rounded-full bg-emerald-600 absolute -left-[19px] top-1.5"></span>
-                    <div class="flex flex-wrap justify-between gap-2"><strong class="text-slate-800 text-[11px]">${escTrack(r.status)}</strong><span class="text-[10px] font-semibold text-emerald-700">🕒 ${escTrack(r.waktu)}</span></div>
-                    ${r.keterangan ? `<p class="text-[11px] text-slate-600 mt-0.5">${escTrack(r.keterangan)}</p>` : ''}
-                </li>
-            `).join('');
+            // Tautan Tanda Terima
+            const ttLink = document.getElementById('trackTandaTerimaLink');
+            if (ttLink) {
+                ttLink.href = data.tanda_terima_url || '#';
+            }
 
-            resBox.classList.remove('hidden');
-        } catch (e) {
-            errBox.textContent = 'Terjadi gangguan koneksi saat melacak status.';
-            errBox.classList.remove('hidden');
-        } finally {
-            btn.disabled = false;
-            btn.textContent = 'Cek Status Layanan';
+            // Riwayat Status & Timestamp
+            const rawHistory = Array.isArray(data.riwayat_status) ? data.riwayat_status : [];
+            const historyItems = rawHistory.length > 0
+                ? rawHistory.slice().reverse()
+                : [{
+                    status: statusLabel,
+                    waktu: data.diperbarui || data.tanggal_ajuan || '-',
+                    keterangan: data.catatan_petugas || 'Permohonan tercatat di sistem PTSP.'
+                }];
+
+            const histSummary = document.getElementById('trackHistorySummary');
+            const histList = document.getElementById('trackHistoryList');
+            if (histSummary) {
+                histSummary.textContent = `Lihat Riwayat & Timestamp (${historyItems.length} aktivitas)`;
+            }
+            if (histList) {
+                histList.innerHTML = historyItems.map(r => {
+                    const rInfo = window.ptspNormalizeStatusInfo(data, r.status);
+                    const rTime = window.ptspEscapeHtml(r.waktu || '-');
+                    const rNote = r.keterangan ? `<p class="text-[11px] text-slate-600 mt-0.5">${window.ptspEscapeHtml(r.keterangan)}</p>` : '';
+                    return `
+                        <li class="relative">
+                            <span class="w-2 h-2 rounded-full bg-emerald-600 absolute -left-[19px] top-1.5"></span>
+                            <div class="flex flex-wrap items-center justify-between gap-1">
+                                <strong class="text-slate-800 text-[11px]">${window.ptspEscapeHtml(rInfo.label)}</strong>
+                                <span class="text-[10px] font-semibold text-emerald-700">${rTime}</span>
+                            </div>
+                            ${rNote}
+                        </li>
+                    `;
+                }).join('');
+            }
+
+            if (resultBox) resultBox.classList.remove('hidden');
+        } catch (renderErr) {
+            console.error('Error saat menampilkan hasil pelacakan:', renderErr);
+            if (errBox) {
+                errBox.textContent = 'Gagal menampilkan rincian hasil pelacakan: ' + (renderErr.message || renderErr);
+                errBox.classList.remove('hidden');
+            }
         }
     }
-
-    window.addEventListener('DOMContentLoaded', () => {
-        const lacak = new URLSearchParams(window.location.search).get('lacak');
-        if (lacak) openTrackModal(lacak, '');
-    });
 
     // Otomatis buka modal lacak & isi No. Tiket + No. WA jika URL mengandung parameter ?lacak=...&no_wa=...
     (function initPtspAutoTrackFromQuery() {
@@ -313,9 +573,14 @@
                 || params.get('no_hp')
                 || ''
             ).trim();
+            const isRevisiSent = params.get('revisi_terkirim') === '1';
 
             if (lacakCode && typeof openTrackModal === 'function') {
                 openTrackModal(lacakCode, waCode);
+                if (isRevisiSent) {
+                    const revSuccess = document.getElementById('trackRevisionSuccess');
+                    if (revSuccess) revSuccess.classList.remove('hidden');
+                }
             }
         };
 
