@@ -37,7 +37,7 @@ class PtspStatsOverview extends StatsOverviewWidget
             Stat::make('Dalam Proses Seksi', $proses)
                 ->description('Sedang ditelaah seksi')
                 ->color('info'),
-            Stat::make('Sudah Ditindaklanjuti', $selesai)
+            Stat::make(4, $selesai)
                 ->description($total > 0 ? round(($selesai / $total) * 100) . '% selesai' : '0% selesai')
                 ->color('success'),
         ];

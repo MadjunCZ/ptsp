@@ -193,7 +193,7 @@ class GoWhatsappService
             . "• *Seksi:* {$seksiLabel}\n"
             . "• *Layanan:* {$layananNama}\n"
             . "• *Estimasi SLA:* {$estimasiSla}\n"
-            . "• *Status:* {$permohonan->status}\n\n"
+            . "• *Status:* {$permohonan->status_label}\n\n"
             . "Lacak progres kapan saja melalui:\n{$lacakUrl}\n\n"
             . "Unduh Tanda Terima Pendaftaran:\n{$tandaTerimaUrl}\n\n"
             . "_Pesan otomatis PTSP Kemenag Kab. Nganjuk._";
@@ -240,9 +240,7 @@ class GoWhatsappService
         $seksiLabel  = str_replace('_', ' ', $permohonan->layanan->kategori_seksi ?? 'PTSP');
         $lacakUrl    = $this->buildLacakUrl($permohonan);
 
-        $statusLabel = $permohonan->status === 'Dalam Proses (Seksi)'
-            ? "Dalam Proses (Seksi {$seksiLabel})"
-            : $permohonan->status;
+        $statusLabel = $permohonan->status_label;
 
         $pesan = "Assalamu'alaikum Wr. Wb.\n"
             . "Yth. *{$permohonan->nama_lengkap}*,\n\n"
@@ -256,7 +254,7 @@ class GoWhatsappService
             $pesan .= "• *Catatan Petugas:* {$permohonan->catatan_petugas}\n";
         }
 
-        if ($permohonan->status === 'Perbaikan') {
+        if ($permohonan->status === 5) {
             $perbaikanUrl = $this->buildPerbaikanUrl($permohonan->no_tiket);
 
             $pesan .= "\nSilakan unggah ulang berkas perbaikan melalui tautan berikut:\n{$perbaikanUrl}\n";
@@ -268,7 +266,7 @@ class GoWhatsappService
 
         $hasilPath = $permohonan->dokumen_hasil_path ?? null;
         if (
-            $permohonan->status === 'Sudah Ditindaklanjuti'
+            $permohonan->status === 4
             && ! empty($hasilPath)
             && Storage::disk('public')->exists($hasilPath)
         ) {
@@ -298,21 +296,28 @@ class GoWhatsappService
 
     /**
      * Membuat tautan Form Perbaikan bertanda tangan digital (temporary signed URL)
-     * dengan parameter ?expires=...&signature=... yang valid untuk middleware 'signed'.
+     * lengkap dengan versi timestamp (?v=...) agar tautan langsung terkunci
+     * setelah pemohon mengirim berkas perbaikan.
      */
     public function buildPerbaikanUrl(string $noTiket): string
     {
-        $ticket = trim($noTiket);
+        $ticket     = trim($noTiket);
+        $permohonan = Permohonan::where('no_tiket', $ticket)->first();
+        $version    = $permohonan?->updated_at?->timestamp;
+
+        $params = ['no_tiket' => $ticket];
+        if ($version !== null) {
+            $params['v'] = $version;
+        }
 
         if (Route::has('ptsp.perbaikan')) {
             return URL::temporarySignedRoute(
                 'ptsp.perbaikan',
                 now()->addDays(7),
-                ['no_tiket' => $ticket]
+                $params
             );
         }
 
-        // Cari route GET yang menangani /perbaikan/{...} meskipun namanya berbeda
         foreach (Route::getRoutes() as $route) {
             if (! in_array('GET', $route->methods(), true)) {
                 continue;
@@ -322,19 +327,25 @@ class GoWhatsappService
                 $routeName = $route->getName();
                 $paramName = trim($m[1], '?');
                 if (! empty($routeName)) {
+                    $routeParams = [$paramName => $ticket];
+                    if ($version !== null) {
+                        $routeParams['v'] = $version;
+                    }
                     return URL::temporarySignedRoute(
                         $routeName,
                         now()->addDays(7),
-                        [$paramName => $ticket]
+                        $routeParams
                     );
                 }
             }
         }
 
-        // Fallback langsung menghasilkan temporary signed URL sesuai standar Laravel
         $baseUrl   = url('/perbaikan/' . urlencode($ticket));
-        $expires   = now()->addDays(7)->getTimestamp();
-        $toSign    = $baseUrl . '?expires=' . $expires;
+        $query     = ['expires' => now()->addDays(7)->getTimestamp()];
+        if ($version !== null) {
+            $query['v'] = $version;
+        }
+        $toSign    = $baseUrl . '?' . http_build_query($query);
         $signature = hash_hmac('sha256', $toSign, (string) config('app.key'));
 
         return $toSign . '&signature=' . $signature;

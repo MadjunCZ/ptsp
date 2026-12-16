@@ -97,9 +97,7 @@ class GoWhatsappWebhookController extends Controller
             }
 
             $seksi  = str_replace('_', ' ', $permohonan->layanan->kategori_seksi ?? 'PTSP');
-            $status = $permohonan->status === 'Dalam Proses (Seksi)'
-                ? "Dalam Proses (Seksi {$seksi})"
-                : $permohonan->status;
+            $status = $permohonan->status_label;
 
             $reply = "*INFO STATUS LAYANAN PTSP KEMENAG NGANJUK*\n\n"
                 . "• *No. Tiket:* `{$permohonan->no_tiket}`\n"

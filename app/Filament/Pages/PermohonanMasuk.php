@@ -2,34 +2,28 @@
 
 namespace App\Filament\Pages;
 
-use App\Models\Layanan;
+use App\Enums\PermohonanStatus;
 use App\Models\Permohonan;
-use App\Models\PermohonanLog;
-use BackedEnum;
+use App\Services\GoWhatsappService;
 use Filament\Notifications\Notification;
 use Filament\Pages\Page;
+use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Support\Facades\Storage;
-use Illuminate\Support\Facades\URL;
+use Livewire\Attributes\Computed;
 use Livewire\WithFileUploads;
 use Livewire\WithPagination;
-use Throwable;
-use UnitEnum;
 
 class PermohonanMasuk extends Page
 {
     use WithFileUploads;
     use WithPagination;
 
-    protected static string|BackedEnum|null $navigationIcon = 'heroicon-o-document-text';
-    protected static string|UnitEnum|null $navigationGroup = 'PTSP Kemenag Nganjuk';
+    protected static string | \BackedEnum | null $navigationIcon = 'heroicon-o-document-text';
     protected static ?string $navigationLabel = 'Permohonan Masuk';
     protected static ?string $title = 'Permohonan Masuk';
     protected static ?int $navigationSort = 1;
-
     protected string $view = 'filament.pages.permohonan-masuk';
 
-    // Filter & Pagination Tabel
     public string $search = '';
     public string $seksiFilter = 'ALL';
     public string $statusFilter = 'ALL';
@@ -37,85 +31,25 @@ class PermohonanMasuk extends Page
 
     // State Modal Detail Permohonan
     public bool $showDetailModal = false;
-    public ?int $activeId = null;
-    public string $detailStatus = '';
-    public string $detailCatatan = '';
+    public ?int $selectedId = null;
+    public int $editStatus = 1;
+    public string $editCatatan = '';
+
+    /** @var array<int, array<string, mixed>> */
     public array $detailDocs = [];
-    public ?string $detailResultPath = null;
-    public ?string $detailResultName = null;
-    public $dokumenHasilUpload = null;
-    public string $detailError = '';
 
-    // State Modal Preview Berkas
-    public bool $showPreviewModal = false;
-    public string $previewTitle = '';
-    public string $previewFilename = '';
-    public string $previewUrl = '';
-    public string $previewMode = 'demo';
+    /** @var mixed */
+    public $dokumenHasilFile = null;
 
-    // State Modal Konfirmasi Hapus
-    public bool $showDeleteModal = false;
-    public ?int $deleteTargetId = null;
-    public string $deleteTargetTicket = '';
-
-    public static function canAccess(): bool
-    {
-        $user = auth()->user();
-        return $user && (
-            $user->isSuperAdmin()
-            || $user->can('permohonan.view_all')
-            || $user->can('permohonan.view_seksi')
-        );
-    }
-
-    public static function getScopedQuery(): Builder
-    {
-        $query = Permohonan::query()->with('layanan');
-        $user  = auth()->user();
-
-        if ($user && $user->isOperatorSeksiOnly() && ! empty($user->seksi)) {
-            $query->whereHas('layanan', fn (Builder $q) => $q->where('kategori_seksi', $user->seksi));
-            $query->where('status', '!=', 'Menunggu persetujuan (Tim Pelayanan Terpadu Satu Pintu)');
-        }
-
-        return $query;
-    }
-
-    public static function getNavigationBadge(): ?string
-    {
-        $user = auth()->user();
-        if (
-            $user
-            && method_exists($user, 'hasRole')
-            && $user->hasRole('Operator Seksi')
-            && ! $user->hasAnyRole(['Super Admin', 'PTSP', 'Pimpinan'])
-        ) {
-            $count = static::getScopedQuery()
-                ->whereIn('status', ['Diterima (PTSP)', 'Dalam Proses (Seksi)'])
-                ->count();
-
-            return $count > 0 ? (string) $count : null;
-        }
-
-        $count = static::getScopedQuery()
-            ->where('status', 'Menunggu persetujuan (Tim Pelayanan Terpadu Satu Pintu)')
-            ->count();
-
-        return $count > 0 ? (string) $count : null;
-    }
-
-    public static function getNavigationBadgeColor(): string|array|null
-    {
-        return 'warning';
-    }
+    public ?string $existingHasilPath = null;
+    public ?string $existingHasilName = null;
 
     public function mount(): void
     {
-        $ticket = trim((string) request('ticket', ''));
-        if ($ticket !== '') {
-            $record = static::getScopedQuery()->where('no_tiket', $ticket)->first();
-            if ($record) {
-                $this->openDetail($record->id);
+        if ($this->isOperatorSeksiOnly()) {
+            $seksi = (string) (auth()->user()?->seksi ?? 'ALL');
+            if ($seksi !== '') {
+                $this->seksiFilter = $seksi;
             }
         }
     }
@@ -140,66 +74,120 @@ class PermohonanMasuk extends Page
         $this->resetPage();
     }
 
-    public function canEditStatus(): bool
+    public function filterByStatus(string $status): void
     {
-        $user = auth()->user();
-        if (! $user) {
-            return false;
-        }
-
-        return $user->isSuperAdmin()
-            || $user->can('permohonan.approve_ptsp')
-            || $user->can('permohonan.process_seksi')
-            || $user->can('permohonan.upload_hasil')
-            || $user->can('permohonan.request_revision');
-    }
-
-    public function canDeleteRecord(): bool
-    {
-        $user = auth()->user();
-        return $user && ($user->isSuperAdmin() || $user->can('permohonan.delete'));
-    }
-
-    public function isSeksiLocked(): bool
-    {
-        $user = auth()->user();
-        return (bool) ($user && $user->isOperatorSeksiOnly());
-    }
-
-    public function filterByKpi(string $status): void
-    {
-        $this->statusFilter = $this->statusFilter === $status ? 'ALL' : $status;
+        $this->statusFilter = ($this->statusFilter === $status) ? 'ALL' : $status;
         $this->resetPage();
     }
 
-    public function getKpiProperty(): array
+    public function resetFilters(): void
+    {
+        $this->search = '';
+        $this->statusFilter = 'ALL';
+        if (! $this->isOperatorSeksiOnly()) {
+            $this->seksiFilter = 'ALL';
+        }
+        $this->resetPage();
+    }
+
+    public function isOperatorSeksiOnly(): bool
+    {
+        $user = auth()->user();
+        return (bool) (
+            $user
+            && method_exists($user, 'hasRole')
+            && $user->hasRole('Operator Seksi')
+            && ! $user->hasAnyRole(['Super Admin', 'PTSP', 'Pimpinan'])
+        );
+    }
+
+    public static function getScopedQuery(): Builder
+    {
+        $query = method_exists(Permohonan::class, 'scopeVisibleForUser')
+            ? Permohonan::visibleForUser()
+            : Permohonan::query();
+
+        return $query->with('layanan');
+    }
+
+    public static function getNavigationBadge(): ?string
+    {
+        $user = auth()->user();
+        if (
+            $user
+            && method_exists($user, 'hasRole')
+            && $user->hasRole('Operator Seksi')
+            && ! $user->hasAnyRole(['Super Admin', 'PTSP', 'Pimpinan'])
+        ) {
+            $count = static::getScopedQuery()
+                ->whereIn('status', [Permohonan::STATUS_DITERIMA_PTSP, Permohonan::STATUS_DALAM_PROSES_SEKSI])
+                ->count();
+
+            return $count > 0 ? (string) $count : null;
+        }
+
+        $count = static::getScopedQuery()
+            ->where('status', Permohonan::STATUS_MENUNGGU_PTSP)
+            ->count();
+
+        return $count > 0 ? (string) $count : null;
+    }
+
+    public static function getNavigationBadgeColor(): ?string
+    {
+        return 'warning';
+    }
+
+    /**
+     * Metadata label & warna badge 7 kategori seksi sesuai template.
+     *
+     * @return array{label: string, style: string}
+     */
+    public function getSeksiBadgeMeta(?string $kategori): array
+    {
+        $key = strtoupper(trim((string) $kategori));
+
+        return match ($key) {
+            'BIMAS_ISLAM'     => ['label' => 'BIMAS ISLAM', 'style' => 'background:#d1fae5;color:#065f46;border-color:#a7f3d0;'],
+            'PENDMA'          => ['label' => 'PENDMA', 'style' => 'background:#e0f2fe;color:#075985;border-color:#bae6fd;'],
+            'PAIS'            => ['label' => 'PAIS', 'style' => 'background:#fef3c7;color:#92400e;border-color:#fde68a;'],
+            'PD_PONTREN'      => ['label' => 'PD PONTREN', 'style' => 'background:#ede9fe;color:#5b21b6;border-color:#ddd6fe;'],
+            'LAYANAN_KRISTEN' => ['label' => 'LAYANAN KRISTEN', 'style' => 'background:#ffe4e6;color:#9f1239;border-color:#fecdd3;'],
+            'LAYANAN_KATOLIK' => ['label' => 'LAYANAN KATOLIK', 'style' => 'background:#fce7f3;color:#9d174d;border-color:#fbcfe8;'],
+            default           => ['label' => $key !== '' ? str_replace('_', ' ', $key) : 'SEKJEN', 'style' => 'background:#f1f5f9;color:#334155;border-color:#cbd5e1;'],
+        };
+    }
+
+    public function statusBadgeStyle(int|string|null $status): string
+    {
+        return Permohonan::statusBadgeStyle($status);
+    }
+
+    /**
+     * @return array<int, int>
+     */
+    #[Computed]
+    public function statusCounts(): array
     {
         $base = static::getScopedQuery();
 
         return [
-            'menunggu'  => (clone $base)->where('status', Permohonan::STATUS_MENUNGGU)->count(),
-            'diterima'  => (clone $base)->where('status', Permohonan::STATUS_DITERIMA)->count(),
-            'proses'    => (clone $base)->where('status', Permohonan::STATUS_PROSES)->count(),
-            'selesai'   => (clone $base)->where('status', Permohonan::STATUS_SELESAI)->count(),
-            'perbaikan' => (clone $base)->where('status', Permohonan::STATUS_PERBAIKAN)->count(),
+            1 => (clone $base)->where('status', 1)->count(),
+            2 => (clone $base)->where('status', 2)->count(),
+            3 => (clone $base)->where('status', 3)->count(),
+            4 => (clone $base)->where('status', 4)->count(),
+            5 => (clone $base)->where('status', 5)->count(),
         ];
     }
 
-    public function getRecordsProperty()
+    #[Computed]
+    public function permohonans(): LengthAwarePaginator
     {
-        $query = static::getScopedQuery()->latest('created_at');
-
-        if (! $this->isSeksiLocked() && $this->seksiFilter !== 'ALL') {
-            $query->whereHas('layanan', fn (Builder $q) => $q->where('kategori_seksi', $this->seksiFilter));
-        }
-
-        if ($this->statusFilter !== 'ALL') {
-            $query->where('status', $this->statusFilter);
-        }
+        $query = static::getScopedQuery();
 
         $q = trim($this->search);
         if ($q !== '') {
-            $query->where(function (Builder $sub) use ($q) {
+            $query->where(function (Builder $sub) use ($q): void {
                 $sub->where('no_tiket', 'like', "%{$q}%")
                     ->orWhere('nama_lengkap', 'like', "%{$q}%")
                     ->orWhere('no_wa', 'like', "%{$q}%")
@@ -208,336 +196,262 @@ class PermohonanMasuk extends Page
             });
         }
 
-        return $query->paginate($this->perPage);
+        if (! $this->isOperatorSeksiOnly() && $this->seksiFilter !== 'ALL') {
+            $query->whereHas('layanan', fn (Builder $lq) => $lq->where('kategori_seksi', $this->seksiFilter));
+        }
+
+        if ($this->statusFilter !== 'ALL') {
+            $statusInt = PermohonanStatus::normalizeToInt($this->statusFilter);
+            $query->where('status', $statusInt);
+        }
+
+        return $query->latest()->paginate($this->perPage);
     }
 
-    public function getActiveRecordProperty(): ?Permohonan
+    #[Computed]
+    public function selectedPermohonan(): ?Permohonan
     {
-        if (! $this->activeId) {
+        if (! $this->selectedId) {
             return null;
         }
 
-        return static::getScopedQuery()
-            ->with(['layanan', 'logs.user'])
-            ->find($this->activeId);
+        return static::getScopedQuery()->where('id', $this->selectedId)->first();
     }
 
-    public function quickUpdateStatus(int $id, string $newStatus): void
+    /**
+     * Pembaruan status cepat dari dropdown tabel.
+     * Jika status diubah menjadi 4 (Selesai) atau 5 (Perbaikan), otomatis buka
+     * Modal Detail agar petugas mengunggah dokumen hasil / memilih berkas revisi.
+     */
+    public function updateStatusInline(int $id, int|string $newStatus): void
     {
-        if (! $this->canEditStatus()) {
-            Notification::make()->title('Anda tidak memiliki izin mengubah status permohonan.')->danger()->send();
+        $permohonan = static::getScopedQuery()->where('id', $id)->first();
+        if (! $permohonan) {
             return;
         }
 
-        $record = static::getScopedQuery()->with('layanan')->find($id);
-        if (! $record) {
+        $targetStatus = PermohonanStatus::normalizeToInt($newStatus);
+
+        if ($this->isOperatorSeksiOnly() && $targetStatus === Permohonan::STATUS_MENUNGGU_PTSP) {
             return;
         }
 
-        // Status Selesai (wajib upload hasil) & Perbaikan (wajib catatan & pilih berkas) -> buka Modal Detail
-        if ($newStatus === Permohonan::STATUS_SELESAI || $newStatus === Permohonan::STATUS_PERBAIKAN) {
-            $this->openDetail($record->id, $newStatus);
+        if (in_array($targetStatus, [Permohonan::STATUS_SUDAH_DITINDAKLANJUTI, Permohonan::STATUS_PERBAIKAN], true)) {
+            $this->openDetailModal($id, $targetStatus);
+
             Notification::make()
-                ->title($newStatus === Permohonan::STATUS_SELESAI
+                ->title($targetStatus === Permohonan::STATUS_SUDAH_DITINDAKLANJUTI
                     ? 'Unggah dokumen tindak lanjut terlebih dahulu untuk menyelesaikan layanan.'
-                    : 'Tandai berkas yang perlu diperbaiki & isi catatan alasan perbaikan.')
+                    : 'Tandai berkas yang perlu diperbaiki & isi catatan perbaikan.')
                 ->warning()
                 ->send();
+
             return;
         }
 
-        $record->update([
-            'status'           => $newStatus,
-            'has_new_revision' => false,
+        $riwayat = is_array($permohonan->riwayat_status) ? $permohonan->riwayat_status : [];
+        $seksiLabel = $this->getSeksiBadgeMeta($permohonan->layanan?->kategori_seksi)['label'];
+        $statusText = Permohonan::statusLabel($targetStatus, $seksiLabel);
+
+        $riwayat[] = [
+            'status'     => $statusText,
+            'waktu'      => now()->translatedFormat('d M Y, H:i') . ' WIB',
+            'keterangan' => 'Status diperbarui oleh ' . (auth()->user()?->name ?? 'Petugas PTSP') . '.',
+        ];
+
+        $permohonan->update([
+            'status'         => $targetStatus,
+            'riwayat_status' => $riwayat,
         ]);
 
-        PermohonanLog::create([
-            'permohonan_id' => $record->id,
-            'user_id'       => auth()->id(),
-            'status'        => $record->fresh()->display_status,
-            'keterangan'    => 'Status diperbarui oleh ' . (auth()->user()->name ?? 'Petugas PTSP') . '.',
-        ]);
+        unset($this->permohonans, $this->statusCounts);
 
         Notification::make()
-            ->title("Status {$record->no_tiket} diperbarui menjadi {$record->fresh()->display_status}.")
+            ->title("Status {$permohonan->no_tiket} diperbarui menjadi {$statusText}.")
             ->success()
             ->send();
     }
 
-    public function openDetail(int $id, ?string $presetStatus = null): void
+    public function openDetailModal(int $id, ?int $presetStatus = null): void
     {
-        $record = static::getScopedQuery()->with(['layanan', 'logs.user'])->find($id);
-        if (! $record) {
+        $permohonan = static::getScopedQuery()->where('id', $id)->first();
+        if (! $permohonan) {
             return;
         }
 
-        $this->activeId           = $record->id;
-        $this->detailStatus       = $presetStatus ?: $record->status;
-        $this->detailCatatan      = (string) ($record->catatan_petugas ?? '');
-        $this->detailResultPath   = $record->dokumen_hasil_path;
-        $this->detailResultName   = $record->dokumen_hasil_nama ?: ($record->dokumen_hasil_path ? basename($record->dokumen_hasil_path) : null);
-        $this->dokumenHasilUpload = null;
-        $this->detailError        = '';
+        $this->selectedId        = $permohonan->id;
+        $this->editStatus        = $presetStatus ?? (int) ($permohonan->status ?? 1);
+        $this->editCatatan       = (string) ($permohonan->catatan_petugas ?? '');
+        $this->dokumenHasilFile  = null;
+        $this->existingHasilPath = $permohonan->dokumen_hasil_path;
+        $this->existingHasilName = $permohonan->dokumen_hasil_name;
 
-        $docs = is_array($record->dokumen_paths) ? $record->dokumen_paths : [];
-        $this->detailDocs = array_values(array_map(fn ($d) => [
-            'label'              => $d['label'] ?? 'Dokumen',
-            'file_name'          => $d['file_name'] ?? '-',
-            'path'               => $d['path'] ?? '',
-            'status'             => $d['status'] ?? 'valid',
-            'note'               => $d['note'] ?? '',
-            'previous_file_name' => $d['previous_file_name'] ?? '',
-        ], $docs));
+        $rawDocs = is_array($permohonan->dokumen_paths) ? $permohonan->dokumen_paths : [];
+        $this->detailDocs = array_values(array_map(static function (array $doc): array {
+            return [
+                'label'              => $doc['label'] ?? 'Dokumen Persyaratan',
+                'file_name'          => $doc['file_name'] ?? basename((string) ($doc['path'] ?? 'berkas.pdf')),
+                'path'               => $doc['path'] ?? '',
+                'status'             => $doc['status'] ?? 'valid',
+                'note'               => $doc['note'] ?? '',
+                'previous_file_name' => $doc['previous_file_name'] ?? null,
+            ];
+        }, $rawDocs));
 
+        $this->resetValidation();
         $this->showDetailModal = true;
     }
 
-    public function closeDetail(): void
+    public function closeDetailModal(): void
     {
-        $this->showDetailModal    = false;
-        $this->activeId           = null;
-        $this->dokumenHasilUpload = null;
-        $this->detailError        = '';
+        $this->showDetailModal  = false;
+        $this->selectedId       = null;
+        $this->dokumenHasilFile = null;
+        $this->detailDocs       = [];
+        $this->resetValidation();
     }
 
-    public function setDocStatus(int $idx, string $status): void
+    public function setDocStatus(int $index, string $status): void
     {
-        if (! $this->canEditStatus() || ! isset($this->detailDocs[$idx])) {
+        if (! isset($this->detailDocs[$index])) {
             return;
         }
 
-        $this->detailDocs[$idx]['status'] = $status;
+        $this->detailDocs[$index]['status'] = $status;
         if ($status !== 'revision') {
-            $this->detailDocs[$idx]['note'] = '';
+            $this->detailDocs[$index]['note'] = '';
         } else {
-            $this->detailStatus = Permohonan::STATUS_PERBAIKAN;
+            $this->editStatus = Permohonan::STATUS_PERBAIKAN;
         }
     }
 
-    public function appendQuickNote(string $text): void
+    public function appendQuickNote(string $snippet): void
     {
-        $cur = trim($this->detailCatatan);
-        $this->detailCatatan = $cur !== '' ? ($cur . ' ' . $text) : $text;
+        $current = trim($this->editCatatan);
+        $this->editCatatan = $current !== '' ? "{$current} {$snippet}" : $snippet;
     }
 
-    public function saveDetail(): void
+    public function getPerbaikanUrlForSelected(): string
     {
-        if (! $this->canEditStatus()) {
-            return;
+        $permohonan = $this->selectedPermohonan;
+        if (! $permohonan) {
+            return '';
         }
 
-        $record = static::getScopedQuery()->with('layanan')->find($this->activeId);
-        if (! $record) {
-            return;
-        }
-
-        $this->detailError = '';
-        $catatan = trim($this->detailCatatan);
-
-        if ($this->detailStatus === Permohonan::STATUS_PERBAIKAN && $catatan === '') {
-            $this->detailError = 'Wajib mengisi Catatan Alasan Perbaikan agar pemohon mengetahui kekurangan berkasnya.';
-            return;
-        }
-
-        if ($this->detailStatus === Permohonan::STATUS_SELESAI && ! $this->dokumenHasilUpload && empty($this->detailResultPath)) {
-            $this->detailError = 'Wajib mengunggah Dokumen Tindak Lanjut sebelum mengubah status ke Sudah Ditindaklanjuti.';
-            return;
-        }
-
-        $resultPath = $this->detailResultPath;
-        $resultName = $this->detailResultName;
-
-        if ($this->dokumenHasilUpload) {
-            $this->validate([
-                'dokumenHasilUpload' => ['file', 'mimes:pdf,jpg,jpeg,png', 'max:5120'],
-            ], [
-                'dokumenHasilUpload.mimes' => 'Dokumen tindak lanjut harus berformat PDF, JPG, atau PNG.',
-                'dokumenHasilUpload.max'   => 'Ukuran dokumen tindak lanjut maksimal 5 MB.',
-            ]);
-
-            $resultPath = $this->dokumenHasilUpload->store('dokumen-hasil-ptsp', 'public');
-            $resultName = $this->dokumenHasilUpload->getClientOriginalName();
-        }
-
-        $record->update([
-            'status'             => $this->detailStatus,
-            'catatan_petugas'    => $catatan !== '' ? $catatan : null,
-            'dokumen_paths'      => $this->detailDocs,
-            'dokumen_hasil_path' => $resultPath,
-            'dokumen_hasil_nama' => $resultName,
-            'has_new_revision'   => false,
-        ]);
-
-        $fresh = $record->fresh(['layanan']);
-        PermohonanLog::create([
-            'permohonan_id' => $record->id,
-            'user_id'       => auth()->id(),
-            'status'        => $fresh->display_status,
-            'keterangan'    => $catatan !== ''
-                ? $catatan
-                : ($this->detailStatus === Permohonan::STATUS_SELESAI
-                    ? 'Dokumen tindak lanjut telah diterbitkan.'
-                    : 'Status diperbarui oleh ' . (auth()->user()->name ?? 'Petugas PTSP') . '.'),
-        ]);
-
-        $ticket = $record->no_tiket;
-        $this->closeDetail();
-
-        Notification::make()
-            ->title("Perubahan tiket {$ticket} berhasil disimpan.")
-            ->success()
-            ->send();
+        return app(GoWhatsappService::class)->buildPerbaikanUrl($permohonan->no_tiket);
     }
 
-    public function openDocPreview(int $idx): void
+    public function getWaPerbaikanMessageForSelected(): string
     {
-        if (! isset($this->detailDocs[$idx])) {
-            return;
+        $permohonan = $this->selectedPermohonan;
+        if (! $permohonan) {
+            return '';
         }
 
-        $doc = $this->detailDocs[$idx];
-        $this->openPreviewWindow(
-            $doc['label'] ?? 'Berkas Unggahan',
-            $doc['file_name'] ?? '-',
-            $doc['path'] ?? ''
-        );
-    }
+        $note = trim($this->editCatatan) !== ''
+            ? trim($this->editCatatan)
+            : 'Mohon melengkapi berkas persyaratan.';
 
-    public function openResultPreview(): void
-    {
-        if ($this->dokumenHasilUpload) {
-            $name = $this->dokumenHasilUpload->getClientOriginalName();
-            $isImg = str_starts_with((string) $this->dokumenHasilUpload->getMimeType(), 'image/');
-            $this->previewTitle    = 'Dokumen Tindak Lanjut (Baru Diunggah)';
-            $this->previewFilename = $name;
-            $this->previewUrl      = $isImg ? $this->dokumenHasilUpload->temporaryUrl() : '';
-            $this->previewMode     = $isImg ? 'image' : 'pending_pdf';
-            $this->showPreviewModal = true;
-            return;
-        }
-
-        if (! empty($this->detailResultPath)) {
-            $this->openPreviewWindow(
-                'Dokumen Tindak Lanjut Permohonan',
-                $this->detailResultName ?: basename($this->detailResultPath),
-                $this->detailResultPath
-            );
-        }
-    }
-
-    protected function openPreviewWindow(string $title, string $filename, string $path): void
-    {
-        $this->previewTitle    = $title;
-        $this->previewFilename = $filename;
-        $this->previewUrl      = '';
-        $this->previewMode     = 'demo';
-
-        if ($path !== '' && Storage::disk('public')->exists($path)) {
-            $url = Storage::disk('public')->url($path);
-            $ext = strtolower(pathinfo($filename ?: $path, PATHINFO_EXTENSION));
-            $this->previewUrl = $url;
-            if (in_array($ext, ['jpg', 'jpeg', 'png', 'gif', 'webp'], true)) {
-                $this->previewMode = 'image';
-            } elseif ($ext === 'pdf') {
-                $this->previewMode = 'pdf';
-            } else {
-                $this->previewMode = 'download';
-            }
-        }
-
-        $this->showPreviewModal = true;
-    }
-
-    public function closePreview(): void
-    {
-        $this->showPreviewModal = false;
-    }
-
-    public function confirmDelete(int $id): void
-    {
-        if (! $this->canDeleteRecord()) {
-            return;
-        }
-
-        $record = static::getScopedQuery()->find($id);
-        if (! $record) {
-            return;
-        }
-
-        $this->deleteTargetId     = $record->id;
-        $this->deleteTargetTicket = $record->no_tiket;
-        $this->showDeleteModal    = true;
-    }
-
-    public function cancelDelete(): void
-    {
-        $this->showDeleteModal    = false;
-        $this->deleteTargetId     = null;
-        $this->deleteTargetTicket = '';
-    }
-
-    public function executeDelete(): void
-    {
-        if (! $this->canDeleteRecord() || ! $this->deleteTargetId) {
-            return;
-        }
-
-        $record = static::getScopedQuery()->find($this->deleteTargetId);
-        if ($record) {
-            $ticket = $record->no_tiket;
-            $record->delete();
-            Notification::make()->title("Permohonan {$ticket} berhasil dihapus.")->success()->send();
-        }
-
-        $this->cancelDelete();
-    }
-
-    public function getPerbaikanSignedUrl(Permohonan $record): string
-    {
-        return URL::temporarySignedRoute(
-            'ptsp.perbaikan.show',
-            now()->addDays(3),
-            ['no_tiket' => $record->no_tiket]
-        );
-    }
-
-    public function getTandaTerimaSignedUrl(Permohonan $record): string
-    {
-        return URL::temporarySignedRoute(
-            'ptsp.tanda-terima',
-            now()->addDays(1),
-            ['no_tiket' => $record->no_tiket]
-        );
-    }
-
-    public function buildWaPerbaikanMessage(Permohonan $record): string
-    {
-        $note = trim($this->detailCatatan) !== '' ? trim($this->detailCatatan) : 'Mohon melengkapi berkas persyaratan.';
-        $flagged = array_values(array_filter($this->detailDocs, fn ($d) => ($d['status'] ?? '') === 'revision'));
+        $flagged = array_filter($this->detailDocs, static fn (array $d): bool => ($d['status'] ?? '') === 'revision');
         $filesText = '';
-        if (count($flagged) > 0) {
+        if (! empty($flagged)) {
             $lines = array_map(
-                fn ($d) => '- ' . ($d['label'] ?? 'Berkas') . (! empty($d['note']) ? ' (' . $d['note'] . ')' : ''),
+                static fn (array $d): string => '- ' . ($d['label'] ?? 'Berkas') . (! empty($d['note']) ? ' (' . $d['note'] . ')' : ''),
                 $flagged
             );
             $filesText = "\nBerkas perlu diunggah ulang:\n" . implode("\n", $lines);
         }
 
-        $link = $this->getPerbaikanSignedUrl($record);
-
-        return "Yth. {$record->nama_lengkap},\n"
-            . "Permohonan PTSP Kemenag Kab. Nganjuk Anda dengan No. Tiket *{$record->no_tiket}* (" . ($record->layanan->nama ?? '-') . ") berstatus *PERBAIKAN*.\n\n"
+        return "Yth. {$permohonan->nama_lengkap},\n"
+            . "Permohonan PTSP Kemenag Kab. Nganjuk Anda dengan No. Tiket *{$permohonan->no_tiket}* (" . ($permohonan->layanan?->nama ?? '-') . ") berstatus *PERBAIKAN*.\n\n"
             . "Catatan Petugas: {$note}{$filesText}\n\n"
-            . "Silakan unggah ulang berkas melalui tautan berikut:\n{$link}";
+            . "Silakan unggah ulang berkas melalui tautan berikut:\n"
+            . $this->getPerbaikanUrlForSelected();
     }
 
-    public function buildWaChatUrl(Permohonan $record): string
+    public function getWaDirectUrlForSelected(): string
     {
-        $digits = preg_replace('/\D+/', '', (string) $record->no_wa) ?? '';
+        $permohonan = $this->selectedPermohonan;
+        if (! $permohonan) {
+            return '#';
+        }
+
+        $digits = preg_replace('/\D+/', '', (string) $permohonan->no_wa) ?? '';
         if (str_starts_with($digits, '0')) {
             $digits = '62' . substr($digits, 1);
         }
 
-        return 'https://wa.me/' . $digits . '?text=' . rawurlencode($this->buildWaPerbaikanMessage($record));
+        return 'https://wa.me/' . $digits . '?text=' . rawurlencode($this->getWaPerbaikanMessageForSelected());
+    }
+
+    public function saveDetail(): void
+    {
+        $permohonan = $this->selectedPermohonan;
+        if (! $permohonan) {
+            return;
+        }
+
+        $targetStatus = (int) $this->editStatus;
+        $catatan      = trim($this->editCatatan);
+
+        if ($targetStatus === Permohonan::STATUS_SUDAH_DITINDAKLANJUTI && ! $this->dokumenHasilFile && empty($this->existingHasilPath)) {
+            $this->addError('dokumenHasilFile', 'Wajib mengunggah Dokumen Tindak Lanjut sebelum mengubah status ke Sudah Ditindaklanjuti.');
+            return;
+        }
+
+        if ($targetStatus === Permohonan::STATUS_PERBAIKAN && $catatan === '') {
+            $this->addError('editCatatan', 'Wajib mengisi Catatan Alasan Perbaikan agar pemohon mengetahui kekurangannya.');
+            return;
+        }
+
+        if ($this->dokumenHasilFile) {
+            $this->validate([
+                'dokumenHasilFile' => ['file', 'mimes:pdf,jpg,jpeg,png', 'max:5120'],
+            ], [
+                'dokumenHasilFile.mimes' => 'Dokumen tindak lanjut harus berformat PDF, JPG, atau PNG.',
+                'dokumenHasilFile.max'   => 'Ukuran maksimal dokumen tindak lanjut adalah 5 MB.',
+            ]);
+        }
+
+        $hasilPath = $this->existingHasilPath;
+        $hasilName = $this->existingHasilName;
+
+        if ($this->dokumenHasilFile) {
+            $folder    = 'hasil-ptsp/' . date('Y/m') . '/' . $permohonan->no_tiket;
+            $hasilPath = $this->dokumenHasilFile->store($folder, 'public');
+            $hasilName = $this->dokumenHasilFile->getClientOriginalName();
+        }
+
+        $seksiLabel = $this->getSeksiBadgeMeta($permohonan->layanan?->kategori_seksi)['label'];
+        $statusText = Permohonan::statusLabel($targetStatus, $seksiLabel);
+
+        $riwayat = is_array($permohonan->riwayat_status) ? $permohonan->riwayat_status : [];
+        $riwayat[] = [
+            'status'     => $statusText,
+            'waktu'      => now()->translatedFormat('d M Y, H:i') . ' WIB',
+            'keterangan' => $catatan !== ''
+                ? $catatan
+                : ($targetStatus === Permohonan::STATUS_SUDAH_DITINDAKLANJUTI
+                    ? 'Dokumen tindak lanjut telah diterbitkan oleh ' . (auth()->user()?->name ?? 'Petugas') . '.'
+                    : 'Status diperbarui oleh ' . (auth()->user()?->name ?? 'Petugas') . '.'),
+        ];
+
+        $permohonan->update([
+            'status'             => $targetStatus,
+            'catatan_petugas'    => $catatan !== '' ? $catatan : null,
+            'dokumen_paths'      => $this->detailDocs,
+            'dokumen_hasil_path' => $hasilPath,
+            'dokumen_hasil_name' => $hasilName,
+            'riwayat_status'     => $riwayat,
+        ]);
+
+        $ticket = $permohonan->no_tiket;
+        $this->closeDetailModal();
+        unset($this->permohonans, $this->statusCounts);
+
+        Notification::make()
+            ->title("Perubahan tiket {$ticket} berhasil disimpan.")
+            ->success()
+            ->send();
     }
 }

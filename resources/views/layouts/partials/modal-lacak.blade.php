@@ -156,23 +156,23 @@
             const badge = document.getElementById('trackResultStatus');
             badge.textContent = d.status;
             badge.className = 'px-2.5 py-0.5 rounded-full border text-[11px] font-bold shrink-0 ' + (
-                d.status_raw === 'Sudah Ditindaklanjuti' ? 'bg-emerald-100 text-emerald-800 border-emerald-200' :
-                d.status_raw === 'Perbaikan' ? 'bg-rose-100 text-rose-800 border-rose-200' :
-                d.status_raw === 'Dalam Proses (Seksi)' ? 'bg-indigo-100 text-indigo-800 border-indigo-200' :
-                d.status_raw === 'Diterima (PTSP)' ? 'bg-sky-100 text-sky-800 border-sky-200' :
+                d.status_raw === 4 ? 'bg-emerald-100 text-emerald-800 border-emerald-200' :
+                d.status_raw === 5 ? 'bg-rose-100 text-rose-800 border-rose-200' :
+                d.status_raw === 3 ? 'bg-indigo-100 text-indigo-800 border-indigo-200' :
+                d.status_raw === 2 ? 'bg-sky-100 text-sky-800 border-sky-200' :
                 'bg-amber-100 text-amber-800 border-amber-200'
             );
 
-            const isRev = d.status_raw === 'Perbaikan';
-            const stepNum = d.status_raw === 'Sudah Ditindaklanjuti' ? 4 : d.status_raw === 'Dalam Proses (Seksi)' ? 3 : (d.status_raw === 'Diterima (PTSP)' || isRev) ? 2 : 1;
+            const isRev = d.status_raw === 5;
+            const stepNum = d.status_raw === 4 ? 4 : d.status_raw === 3 ? 3 : (d.status_raw === 2 || isRev) ? 2 : 1;
             const steps = [
                 { n: 1, l: 'Diajukan' },
-                { n: 2, l: isRev ? 'Perbaikan' : 'Diterima' },
+                { n: 2, l: isRev ? 5 : 'Diterima' },
                 { n: 3, l: 'Proses Seksi' },
                 { n: 4, l: 'Selesai' }
             ];
             document.getElementById('trackSimpleStepper').innerHTML = steps.map(s => {
-                const done = (!isRev && s.n < stepNum) || (d.status_raw === 'Sudah Ditindaklanjuti' && s.n === 4);
+                const done = (!isRev && s.n < stepNum) || (d.status_raw === 4 && s.n === 4);
                 const cur = s.n === stepNum;
                 const cls = (isRev && s.n === 2) ? 'bg-rose-600 text-white border-rose-600 ring-4 ring-rose-100' : done ? 'bg-emerald-600 text-white border-emerald-600' : cur ? 'bg-emerald-700 text-white border-emerald-700 ring-4 ring-emerald-100' : 'bg-slate-100 text-slate-400 border-slate-200';
                 const lblCls = (isRev && s.n === 2) ? 'text-rose-700 font-extrabold' : done ? 'text-emerald-800 font-bold' : cur ? 'text-emerald-900 font-extrabold' : 'text-slate-400';

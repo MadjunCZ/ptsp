@@ -347,3 +347,44 @@
     }
 </style>
 <!-- PTSP_COMPACT_LAYOUT_END -->
+
+<style id="ptsp-status-select-color-fix">
+    /* Warna pill pada <select> status & daftar <option> putih bersih sesuai template */
+    html body.fi-body select.pm-status-select {
+        appearance: auto !important;
+        -webkit-appearance: menulist !important;
+        background-image: none !important;
+        font-weight: 700 !important;
+    }
+    html body.fi-body select.pm-select option,
+    html body.fi-body select.pm-status-select option {
+        background-color: #ffffff !important;
+        color: #0f172a !important;
+        font-weight: 600 !important;
+    }
+    html body.fi-body select.pm-status-select[data-status-code="1"] {
+        background-color: #fef3c7 !important;
+        color: #92400e !important;
+        border-color: #fde68a !important;
+    }
+    html body.fi-body select.pm-status-select[data-status-code="2"] {
+        background-color: #e0f2fe !important;
+        color: #075985 !important;
+        border-color: #bae6fd !important;
+    }
+    html body.fi-body select.pm-status-select[data-status-code="3"] {
+        background-color: #e0e7ff !important;
+        color: #3730a3 !important;
+        border-color: #c7d2fe !important;
+    }
+    html body.fi-body select.pm-status-select[data-status-code="4"] {
+        background-color: #d1fae5 !important;
+        color: #065f46 !important;
+        border-color: #a7f3d0 !important;
+    }
+    html body.fi-body select.pm-status-select[data-status-code="5"] {
+        background-color: #ffe4e6 !important;
+        color: #9f1239 !important;
+        border-color: #fecdd3 !important;
+    }
+</style>

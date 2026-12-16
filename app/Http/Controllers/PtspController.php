@@ -183,11 +183,7 @@ class PtspController extends Controller
         $perbaikanUrl = null;
         $berkasPerbaikan = [];
         if ($permohonan->status === Permohonan::STATUS_PERBAIKAN) {
-            $perbaikanUrl = URL::temporarySignedRoute(
-                'ptsp.perbaikan.show',
-                now()->addDays(3),
-                ['no_tiket' => $permohonan->no_tiket]
-            );
+            $perbaikanUrl = app(\App\Services\GoWhatsappService::class)->buildPerbaikanUrl($permohonan->no_tiket);
             $docs = is_array($permohonan->dokumen_paths) ? $permohonan->dokumen_paths : [];
             $flagged = array_values(array_filter($docs, fn ($d) => ($d['status'] ?? '') === 'revision'));
             $berkasPerbaikan = count($flagged) > 0 ? $flagged : $docs;
@@ -347,13 +343,20 @@ class PtspController extends Controller
     }
 
     /**
-     * Menampilkan halaman Form Perbaikan Berkas bagi pemohon.
+     * Menampilkan halaman Form Perbaikan Berkas bagi pemohon (tautan bertanda tangan).
+     * Jika berkas perbaikan sudah pernah disubmit, tampilkan halaman 410 Gone.
      */
-    public function perbaikan(Request $request, string $noTiket): View
+    public function perbaikan(Request $request, string $noTiket): View|Response
     {
         $permohonan = Permohonan::with('layanan')
             ->where('no_tiket', strtoupper(trim($noTiket)))
             ->firstOrFail();
+
+        if (! $this->isAwaitingPerbaikan($permohonan, $request)) {
+            return response()->view('ptsp.perbaikan-expired', [
+                'permohonan' => $permohonan,
+            ], 410);
+        }
 
         return view('ptsp.perbaikan', [
             'permohonan'    => $permohonan,
@@ -362,14 +365,13 @@ class PtspController extends Controller
     }
 
     /**
-     * Menyimpan berkas revisi pemohon dan mengembalikan status permohonan
-     * ke status sebelum 'Perbaikan'.
+     * Menerima unggahan ulang berkas perbaikan dari pemohon, mengembalikan
+     * status permohonan ke status tepat sebelum 'Perbaikan', dan otomatis
+     * mengunci tautan perbaikan agar tidak dapat diakses kembali.
      */
     public function storePerbaikan(Request $request, string $noTiket): JsonResponse
     {
-        $permohonan = Permohonan::with('layanan')
-            ->where('no_tiket', strtoupper(trim($noTiket)))
-            ->firstOrFail();
+        $ticketCode = strtoupper(trim($noTiket));
 
         $validated = $request->validate([
             'perihal'            => ['nullable', 'string', 'max:1000'],
@@ -378,43 +380,97 @@ class PtspController extends Controller
             'dokumen_revisi.*'   => ['required', 'file', 'mimes:pdf,jpg,jpeg,png', 'max:5120'],
         ]);
 
-        $folder        = 'dokumen-ptsp/' . date('Y/m') . '/' . $permohonan->no_tiket;
-        $dokumenPaths  = is_array($permohonan->dokumen_paths) ? $permohonan->dokumen_paths : [];
-        $replacedNames = [];
+        $permohonan = DB::transaction(function () use ($request, $ticketCode, $validated) {
+            $locked = Permohonan::with('layanan')
+                ->where('no_tiket', $ticketCode)
+                ->lockForUpdate()
+                ->firstOrFail();
 
-        foreach ($request->file('dokumen_revisi', []) as $index => $file) {
-            $newPath = $file->store($folder, 'public');
-            $idx     = (int) $index;
-
-            if (isset($dokumenPaths[$idx])) {
-                $replacedNames[]                 = $dokumenPaths[$idx]['label'] ?? ('Dokumen ' . ($idx + 1));
-                $dokumenPaths[$idx]['file_name'] = $file->getClientOriginalName();
-                $dokumenPaths[$idx]['path']      = $newPath;
-                $dokumenPaths[$idx]['status']    = 'revised';
-                $dokumenPaths[$idx]['note']      = '';
+            if (! $this->isAwaitingPerbaikan($locked, $request)) {
+                return null;
             }
+
+            $folder        = 'dokumen-ptsp/' . date('Y/m') . '/' . $locked->no_tiket;
+            $dokumenPaths  = is_array($locked->dokumen_paths) ? $locked->dokumen_paths : [];
+            $replacedNames = [];
+
+            foreach ($request->file('dokumen_revisi', []) as $index => $file) {
+                $newPath = $file->store($folder, 'public');
+                $idx     = (int) $index;
+
+                if (isset($dokumenPaths[$idx])) {
+                    $replacedNames[]                 = $dokumenPaths[$idx]['label'] ?? ('Dokumen ' . ($idx + 1));
+                    $dokumenPaths[$idx]['file_name'] = $file->getClientOriginalName();
+                    $dokumenPaths[$idx]['path']      = $newPath;
+                    $dokumenPaths[$idx]['status']    = 'revised';
+                    $dokumenPaths[$idx]['note']      = '';
+                }
+            }
+
+            $statusTujuan = $locked->resolveStatusSebelumPerbaikan();
+            $extraNote    = trim((string) ($validated['keterangan_pemohon'] ?? ''));
+
+            $locked->update([
+                'perihal'                  => ! empty($validated['perihal']) ? $validated['perihal'] : $locked->perihal,
+                'dokumen_paths'            => $dokumenPaths,
+                'status'                   => $statusTujuan,
+                'status_sebelum_perbaikan' => null,
+                'catatan_petugas'          => $extraNote !== ''
+                    ? "[Revisi Pemohon] {$extraNote}"
+                    : 'Berkas revisi (' . implode(', ', $replacedNames) . ') telah diunggah ulang oleh pemohon.',
+            ]);
+
+            return $locked->fresh(['layanan']);
+        });
+
+        if (! $permohonan) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Tautan perbaikan ini sudah digunakan dan tidak dapat diakses kembali.',
+            ], 410);
         }
 
-        $statusTujuan = $permohonan->resolveStatusSebelumPerbaikan();
-        $extraNote    = trim((string) ($validated['keterangan_pemohon'] ?? ''));
+        $statusLabel = $permohonan->status_label
+            ?? (\App\Models\Permohonan::statusLabel($permohonan->status));
 
-        $permohonan->update([
-            'perihal'                  => ! empty($validated['perihal']) ? $validated['perihal'] : $permohonan->perihal,
-            'dokumen_paths'            => $dokumenPaths,
-            'status'                   => $statusTujuan,
-            'status_sebelum_perbaikan' => null,
-            'catatan_petugas'          => $extraNote !== ''
-                ? "[Revisi Pemohon] {$extraNote}"
-                : 'Berkas revisi (' . implode(', ', $replacedNames) . ') telah diunggah ulang oleh pemohon.',
+        $redirectUrl = route('ptsp.beranda') . '?' . http_build_query([
+            'lacak' => $permohonan->no_tiket,
+            'no_wa' => $permohonan->no_wa,
         ]);
 
         return response()->json([
             'success' => true,
-            'message' => "Berkas perbaikan berhasil dikirim. Status kembali ke: {$statusTujuan}.",
+            'message' => "Berkas perbaikan berhasil dikirim. Status kembali ke: {$statusLabel}.",
             'data'    => [
-                'no_tiket' => $permohonan->no_tiket,
-                'status'   => $statusTujuan,
+                'no_tiket'     => $permohonan->no_tiket,
+                'status'       => $permohonan->status,
+                'status_label' => $statusLabel,
+                'redirect_url' => $redirectUrl,
             ],
         ]);
+    }
+
+    /**
+     * Memeriksa apakah permohonan masih berstatus Perbaikan (5) dan tautan
+     * revisi belum pernah digunakan/disubmit.
+     */
+    private function isAwaitingPerbaikan(Permohonan $permohonan, Request $request): bool
+    {
+        $isStatusPerbaikan = class_exists(\App\Enums\PermohonanStatus::class)
+            ? \App\Enums\PermohonanStatus::normalizeToInt($permohonan->status) === 5
+            : ((int) $permohonan->status === 5 || trim((string) $permohonan->status) === 'Perbaikan');
+
+        if (! $isStatusPerbaikan) {
+            return false;
+        }
+
+        if ($request->has('v')) {
+            $expectedVersion = (string) ($permohonan->updated_at?->timestamp ?? '');
+            if ($expectedVersion !== '' && (string) $request->query('v') !== $expectedVersion) {
+                return false;
+            }
+        }
+
+        return true;
     }
 }
