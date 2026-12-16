@@ -560,7 +560,7 @@
                             @php
                                 $isRev = ($doc['status'] ?? 'valid') === 'revision';
                                 $isRevisedNew = ($doc['status'] ?? '') === 'revised';
-                                $fileUrl = ! empty($doc['path']) ? \Illuminate\Support\Facades\Storage::disk('public')->url($doc['path']) : null;
+                                $fileUrl = ! empty($doc['path']) ? \App\Support\SecureFileUrl::preview($doc['path'], $doc['label'] ?? 'Dokumen Persyaratan') : null;
                             @endphp
                             <div style="padding:12px;border-radius:12px;border:1px solid {{ $isRev ? '#fecdd3' : '#e2e8f0' }};background:{{ $isRev ? '#fff1f2' : '#ffffff' }};display:flex;flex-direction:column;gap:8px;font-size:12px;">
                                 <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;">
@@ -798,7 +798,7 @@
                                         <span style="font-weight:600;color:#065f46;">
                                             &#10003; {{ $existingHasilName ?: basename($existingHasilPath) }}
                                         </span>
-                                        <a href="{{ \Illuminate\Support\Facades\Storage::disk('public')->url($existingHasilPath) }}" target="_blank" class="pm-btn pm-btn-outline">
+                                        <a href="{{ \App\Support\SecureFileUrl::preview($existingHasilPath, $existingHasilName ?: 'Dokumen Hasil Layanan') }}" target="_blank" class="pm-btn pm-btn-outline">
                                             Preview
                                         </a>
                                     </div>

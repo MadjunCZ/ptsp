@@ -229,7 +229,7 @@ class PtspController extends Controller
         $hasilUrl = null;
         if ($hasilPath !== '') {
             $hasilUrl = Storage::disk('public')->exists($hasilPath)
-                ? Storage::disk('public')->url($hasilPath)
+                ? \App\Support\SecureFileUrl::preview($hasilPath, $hasilName !== '' ? $hasilName : 'Dokumen Hasil Layanan')
                 : asset('storage/' . ltrim($hasilPath, '/'));
         }
 
@@ -258,11 +258,18 @@ class PtspController extends Controller
                 'dokumen_hasil_path' => $hasilPath !== '' ? $hasilPath : null,
                 'dokumen_hasil_name' => $hasilName !== '' ? $hasilName : null,
                 'dokumen_hasil_url'  => $hasilUrl,
+                'dokumen_hasil_download_url' => $hasilPath !== '' ? \App\Support\SecureFileUrl::download($hasilPath, $hasilName) : null,
+                'dokumen_hasil_download_url' => $hasilPath !== '' ? \App\Support\SecureFileUrl::download($hasilPath, $hasilName) : null,
+                'dokumen_hasil_download_url' => $hasilPath !== '' ? \App\Support\SecureFileUrl::download($hasilPath, $hasilName) : null,
+                'dokumen_hasil_download_url' => $hasilPath !== '' ? \App\Support\SecureFileUrl::download($hasilPath, $hasilName) : null,
+                'dokumen_hasil_download_url' => $hasilPath !== '' ? \App\Support\SecureFileUrl::download($hasilPath, $hasilName) : null,
+                'dokumen_hasil_download_url' => $hasilPath !== '' ? \App\Support\SecureFileUrl::download($hasilPath, $hasilName) : null,
                 'dokumen_hasil'      => $hasilPath !== '' ? [
                     'label'     => 'Dokumen Hasil Layanan',
                     'file_name' => $hasilName,
                     'fileName'  => $hasilName,
-                    'url'       => $hasilUrl,
+                    'url'          => $hasilUrl,
+                    'download_url' => \App\Support\SecureFileUrl::download($hasilPath, $hasilName),
                 ] : null,
                 'dokumen_paths'      => is_array($permohonan->dokumen_paths) ? $permohonan->dokumen_paths : [],
                 'riwayat_status'     => is_array($permohonan->riwayat_status) ? $permohonan->riwayat_status : [],

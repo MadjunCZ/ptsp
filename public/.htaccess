@@ -5,6 +5,19 @@
 
     RewriteEngine On
 
+# BEGIN PTSP SECURE FILE GUARD
+<IfModule mod_rewrite.c>
+    RewriteEngine On
+    RewriteRule ^storage/(dokumen-ptsp|hasil-ptsp)(/.*)?$ - [F,L,NC]
+</IfModule>
+<IfModule mod_headers.c>
+    <FilesMatch "\.(pdf|jpg|jpeg|png)$">
+        Header set X-Robots-Tag "noindex, nofollow, noarchive"
+    </FilesMatch>
+</IfModule>
+# END PTSP SECURE FILE GUARD
+
+
     # Handle Authorization Header
     RewriteCond %{HTTP:Authorization} .
     RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]

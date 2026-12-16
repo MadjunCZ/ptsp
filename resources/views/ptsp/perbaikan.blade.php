@@ -113,7 +113,7 @@
                             ? (($doc['status'] ?? '') === 'revision')
                             : true;
                         $existingUrl = ! empty($doc['path'])
-                            ? \Illuminate\Support\Facades\Storage::disk('public')->url($doc['path'])
+                            ? \App\Support\SecureFileUrl::preview($doc['path'], $doc['label'] ?? 'Dokumen Persyaratan')
                             : null;
                     @endphp
 

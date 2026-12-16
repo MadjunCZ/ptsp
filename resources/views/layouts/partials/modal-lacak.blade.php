@@ -465,6 +465,7 @@
             // Dokumen Hasil Layanan -> Tampilkan Nama File Asli (bukan path maupun teks 'Dokumen Hasil')
             const hasilBox = document.getElementById('trackResultDokumenHasilBox');
             const hasilUrl = (data.dokumen_hasil && data.dokumen_hasil.url) || data.dokumen_hasil_url || '';
+            const hasilDownloadUrl = (data.dokumen_hasil && data.dokumen_hasil.download_url) || data.dokumen_hasil_download_url || hasilUrl;
             if (hasilBox) {
                 if (hasilUrl) {
                     const realFileName = window.ptspResolveHasilFileName(data);
@@ -475,7 +476,7 @@
                     if (elName) elName.textContent = realFileName;
                     if (elPrev) elPrev.href = hasilUrl;
                     if (elDown) {
-                        elDown.href = hasilUrl;
+                        elDown.href = hasilDownloadUrl;
                         elDown.setAttribute('download', realFileName);
                     }
                     hasilBox.classList.remove('hidden');
