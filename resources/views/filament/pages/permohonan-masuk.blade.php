@@ -4,15 +4,7 @@
     $items = $this->permohonans;
     $selected = $this->selectedPermohonan;
 
-    $seksiOptions = [
-        'SEKJEN'          => 'SEKJEN',
-        'BIMAS_ISLAM'     => 'BIMAS ISLAM',
-        'PENDMA'          => 'PENDMA',
-        'PAIS'            => 'PAIS',
-        'PD_PONTREN'      => 'PD PONTREN',
-        'LAYANAN_KRISTEN' => 'LAYANAN KRISTEN',
-        'LAYANAN_KATOLIK' => 'LAYANAN KATOLIK',
-    ];
+    $seksiOptions = \App\Models\KategoriSeksi::optionsMap();
 
     $hasActiveFilter = trim($search) !== ''
         || $statusFilter !== 'ALL'

@@ -5,6 +5,10 @@
             'title' => 'Permohonan Masuk',
             'sub'   => 'Verifikasi berkas, kelola perbaikan, perbarui 5 status layanan, dan unggah dokumen tindak lanjut.',
         ],
+                str_contains($path, 'kategori-seksi') => [
+            'title' => 'Kategori Seksi / Penyelenggara',
+            'sub'   => 'Tambah, ubah, atur urutan, warna lencana, dan status aktif unit seksi pelayanan.',
+        ],
         str_contains($path, 'master-layanan') => [
             'title' => 'Master Layanan',
             'sub'   => 'Tambah, ubah, atur syarat/SOP, dan aktifkan/nonaktifkan jenis layanan portal publik.',

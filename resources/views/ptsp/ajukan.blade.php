@@ -1,3 +1,9 @@
+@php
+    $activeSeksiCodes = \App\Models\KategoriSeksi::activeCodes();
+    if (isset($layananByKategori) && $layananByKategori instanceof \Illuminate\Support\Collection) {
+        $layananByKategori = $layananByKategori->filter(static fn ($items, $kode) => in_array((string) $kode, $activeSeksiCodes, true));
+    }
+@endphp
 @extends('layouts.ptsp')
 @section('title', 'Ajukan Permohonan Layanan — PTSP Kemenag Kabupaten Nganjuk')
 
@@ -34,8 +40,8 @@
                         <label for="kategoriSeksi" class="block text-xs font-bold text-slate-700 mb-1.5">Kategori Seksi / Penyelenggara <span class="text-rose-600">*</span></label>
                         <select id="kategoriSeksi" required class="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm focus:ring-2 focus:ring-emerald-500 outline-none">
                             <option value="">-- Pilih Kategori Seksi --</option>
-                            @foreach ($kategoriOptions as $kode => $label)
-                                <option value="{{ $kode }}" @selected($selectedKategori === $kode)>{{ $label }}</option>
+                            @foreach (\App\Models\KategoriSeksi::optionsMap(true, true) as $kode => $label)
+                                <option value="{{ $kode }}">{{ $label }}</option>
                             @endforeach
                         </select>
                     </div>

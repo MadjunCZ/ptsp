@@ -20,23 +20,45 @@ class PtspController extends Controller
 {
     public function beranda(): View
     {
-        $layananAktif   = Layanan::where('is_active', true)->get();
-        $totalKategori  = $layananAktif->pluck('kategori_seksi')->unique()->count();
+        $activeSeksiList  = \App\Models\KategoriSeksi::activeList();
+        $activeSeksiCodes = $activeSeksiList->pluck('kode')->all();
+
+        $layananAktif = Layanan::where('is_active', true)
+            ->whereIn('kategori_seksi', $activeSeksiCodes)
+            ->get();
+
+        $kategoriMeta = [];
+        foreach ($activeSeksiList as $ks) {
+            $meta = \App\Models\KategoriSeksi::badgeMeta($ks->kode);
+            $kategoriMeta[$ks->kode] = [
+                'label'    => $ks->nama,
+                'subtitle' => $ks->subjudul ?: 'Unit Kerja / Penyelenggara PTSP',
+                'badge'    => $meta['tailwind'],
+            ];
+        }
+
+        $totalKategori  = count($kategoriMeta);
         $totalLayanan   = $layananAktif->count();
         $kategoriCounts = $layananAktif->groupBy('kategori_seksi')->map->count()->toArray();
 
-        return view('ptsp.beranda', compact('totalKategori', 'totalLayanan', 'kategoriCounts'));
+        return view('ptsp.beranda', compact('totalKategori', 'totalLayanan', 'kategoriCounts', 'kategoriMeta'));
     }
 
     public function ajukan(): View
     {
+        $activeSeksiList  = \App\Models\KategoriSeksi::activeList();
+        $activeSeksiCodes = $activeSeksiList->pluck('kode')->all();
+
         $layananByKategori = Layanan::where('is_active', true)
+            ->whereIn('kategori_seksi', $activeSeksiCodes)
             ->orderBy('kategori_seksi')
             ->orderBy('nama')
             ->get()
             ->groupBy('kategori_seksi');
 
-        return view('ptsp.ajukan', compact('layananByKategori'));
+        $kategoriOptions = \App\Models\KategoriSeksi::optionsMap(true, true);
+
+        return view('ptsp.ajukan', compact('layananByKategori', 'kategoriOptions'));
     }
 
     public function panduan(): View

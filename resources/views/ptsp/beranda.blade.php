@@ -1,16 +1,28 @@
+@php
+    $kategoriMeta = [];
+    foreach (\App\Models\KategoriSeksi::activeList() as $__ks) {
+        $__meta = \App\Models\KategoriSeksi::badgeMeta($__ks->kode);
+        $kategoriMeta[$__ks->kode] = [
+            'label'    => $__ks->nama,
+            'subtitle' => $__ks->subjudul ?: 'Unit Kerja / Penyelenggara PTSP',
+            'badge'    => $__meta['tailwind'],
+        ];
+    }
+@endphp
 @extends('layouts.ptsp')
 @section('title', 'Beranda — PTSP Kemenag Kabupaten Nganjuk')
 
 @php
-    $kategoriList = [
-        'SEKJEN'          => ['label' => 'SEKJEN', 'subtitle' => 'Subbag Tata Usaha & Kepegawaian', 'badge' => 'bg-slate-100 text-slate-700 border-slate-200'],
-        'BIMAS_ISLAM'     => ['label' => 'BIMAS ISLAM', 'subtitle' => 'Bimbingan Masyarakat Islam & KUA', 'badge' => 'bg-emerald-100 text-emerald-800 border-emerald-200'],
-        'PENDMA'          => ['label' => 'PENDMA', 'subtitle' => 'Pendidikan Madrasah (MI/MTs/MA)', 'badge' => 'bg-sky-100 text-sky-800 border-sky-200'],
-        'PAIS'            => ['label' => 'PAIS', 'subtitle' => 'Pendidikan Agama Islam Sekolah Umum', 'badge' => 'bg-amber-100 text-amber-800 border-amber-200'],
-        'PD_PONTREN'      => ['label' => 'PD PONTREN', 'subtitle' => 'Pendidikan Diniyah & Pondok Pesantren', 'badge' => 'bg-violet-100 text-violet-800 border-violet-200'],
-        'LAYANAN_KRISTEN' => ['label' => 'LAYANAN KRISTEN', 'subtitle' => 'Penyelenggara Bimas Kristen', 'badge' => 'bg-rose-100 text-rose-800 border-rose-200'],
-        'LAYANAN_KATOLIK' => ['label' => 'LAYANAN KATOLIK', 'subtitle' => 'Penyelenggara Bimas Katolik', 'badge' => 'bg-pink-100 text-pink-800 border-pink-200'],
-    ];
+    $kategoriMeta = [];
+    foreach (\App\Models\KategoriSeksi::activeList() as $__ks) {
+        $__meta = \App\Models\KategoriSeksi::badgeMeta($__ks->kode);
+        $kategoriMeta[$__ks->kode] = [
+            'label'    => $__ks->nama,
+            'subtitle' => $__ks->subjudul ?: 'Unit Kerja / Penyelenggara PTSP',
+            'badge'    => $__meta['tailwind'],
+        ];
+    }
+    $kategoriList = $kategoriMeta;
 @endphp
 
 @section('content')
@@ -82,7 +94,7 @@
         <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
             <div>
                 <span class="text-xs font-extrabold uppercase tracking-wider text-emerald-700">Unit Kerja &amp; Seksi</span>
-                <h2 class="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-1">7 Kategori Layanan Tersedia</h2>
+                <h2 class="text-2xl sm:text-3xl font-extrabold text-slate-900 mt-1">{{ count($kategoriList ?? []) }} Kategori Layanan Tersedia</h2>
                 <p class="text-sm text-slate-500 mt-1">Pilih unit seksi di bawah ini untuk langsung menuju formulir pengajuan layanan.</p>
             </div>
             <a href="{{ route('ptsp.panduan') }}" class="text-sm font-bold text-emerald-700 hover:text-emerald-900 flex items-center gap-1 transition">Lihat Panduan &amp; Alur Status →</a>

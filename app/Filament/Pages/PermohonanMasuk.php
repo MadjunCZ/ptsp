@@ -145,17 +145,7 @@ class PermohonanMasuk extends Page
      */
     public function getSeksiBadgeMeta(?string $kategori): array
     {
-        $key = strtoupper(trim((string) $kategori));
-
-        return match ($key) {
-            'BIMAS_ISLAM'     => ['label' => 'BIMAS ISLAM', 'style' => 'background:#d1fae5;color:#065f46;border-color:#a7f3d0;'],
-            'PENDMA'          => ['label' => 'PENDMA', 'style' => 'background:#e0f2fe;color:#075985;border-color:#bae6fd;'],
-            'PAIS'            => ['label' => 'PAIS', 'style' => 'background:#fef3c7;color:#92400e;border-color:#fde68a;'],
-            'PD_PONTREN'      => ['label' => 'PD PONTREN', 'style' => 'background:#ede9fe;color:#5b21b6;border-color:#ddd6fe;'],
-            'LAYANAN_KRISTEN' => ['label' => 'LAYANAN KRISTEN', 'style' => 'background:#ffe4e6;color:#9f1239;border-color:#fecdd3;'],
-            'LAYANAN_KATOLIK' => ['label' => 'LAYANAN KATOLIK', 'style' => 'background:#fce7f3;color:#9d174d;border-color:#fbcfe8;'],
-            default           => ['label' => $key !== '' ? str_replace('_', ' ', $key) : 'SEKJEN', 'style' => 'background:#f1f5f9;color:#334155;border-color:#cbd5e1;'],
-        };
+        return \App\Models\KategoriSeksi::badgeMeta($kategori);
     }
 
     public function statusBadgeStyle(int|string|null $status): string
