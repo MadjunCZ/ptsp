@@ -46,6 +46,10 @@ class PermohonanMasuk extends Page
 
     public function mount(): void
     {
+        $detailId = request()->integer('detail');
+        if ($detailId > 0) {
+            $this->openDetailModal($detailId);
+        }
         if ($this->isOperatorSeksiOnly()) {
             $seksi = (string) (auth()->user()?->seksi ?? 'ALL');
             if ($seksi !== '') {
