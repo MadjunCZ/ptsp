@@ -250,6 +250,71 @@
             <div id="revPreviewBody" class="p-5 bg-slate-100 flex-1 overflow-y-auto flex items-center justify-center min-h-[340px]"></div>
         </div>
     </div>
+
+    {{-- Pop-Up / Modal Notifikasi Berhasil Kirim Berkas Perbaikan --}}
+    <div
+        id="revSuccessModal"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="revSuccessTitle"
+        class="hidden fixed inset-0 z-[70] bg-slate-900/65 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto"
+    >
+        <div class="bg-white rounded-3xl max-w-md w-full p-6 sm:p-7 text-center space-y-4 shadow-2xl border border-slate-200 my-auto">
+            <div class="w-16 h-16 rounded-2xl bg-emerald-100 text-emerald-700 flex items-center justify-center mx-auto shadow-xs">
+                <svg class="w-9 h-9" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.5">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M5 13l4 4L19 7" />
+                </svg>
+            </div>
+
+            <div class="space-y-1.5">
+                <span class="inline-block px-3 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-800 text-[11px] font-extrabold uppercase tracking-wider">
+                    Perbaikan Diterima Sistem
+                </span>
+                <h2 id="revSuccessTitle" class="text-lg sm:text-xl font-extrabold text-slate-900">
+                    Berkas Perbaikan Berhasil Dikirim!
+                </h2>
+                <p id="revSuccessMessage" class="text-xs text-slate-600 leading-relaxed">
+                    Terima kasih, berkas revisi Anda telah kami terima dan diteruskan kembali ke petugas untuk diproses.
+                </p>
+            </div>
+
+            <div class="p-4 rounded-2xl bg-emerald-50/80 border border-emerald-200 text-left space-y-2 text-xs">
+                <div class="flex items-center justify-between gap-2">
+                    <span class="text-slate-600">Nomor Tiket</span>
+                    <strong id="revSuccessTicket" class="font-extrabold text-emerald-950">{{ $permohonan->no_tiket }}</strong>
+                </div>
+                <div class="flex items-center justify-between gap-2">
+                    <span class="text-slate-600">Status Terbaru</span>
+                    <span id="revSuccessStatus" class="px-2.5 py-0.5 rounded-full bg-white border border-emerald-200 text-emerald-800 font-bold text-[11px] text-right">
+                        {{ $statusTujuanLabel }}
+                    </span>
+                </div>
+                <div class="pt-2 border-t border-emerald-200/80 flex items-start gap-2 text-[11px] text-amber-900">
+                    <span class="font-extrabold shrink-0">&#128274;</span>
+                    <span>Tautan form perbaikan ini otomatis terkunci setelah pengiriman agar data Anda tetap aman.</span>
+                </div>
+            </div>
+
+            <div class="space-y-2 pt-1">
+                <a
+                    id="revSuccessTrackBtn"
+                    href="{{ route('ptsp.beranda') }}"
+                    class="w-full py-3 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-extrabold shadow-sm transition flex items-center justify-center gap-1.5"
+                >
+                    <span>Lacak Progres Permohonan</span>
+                    <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M13 7l5 5m0 0l-5 5m5-5H6" />
+                    </svg>
+                </a>
+                <a
+                    href="{{ route('ptsp.beranda') }}"
+                    class="w-full py-2.5 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-xs font-bold transition block"
+                >
+                    Kembali ke Beranda
+                </a>
+            </div>
+        </div>
+    </div>
 @endsection
 
 @push('scripts')
@@ -327,6 +392,7 @@
 
         submitBtn.disabled = true;
         submitBtn.textContent = 'Mengirim Berkas Perbaikan...';
+        let isSubmittedSuccess = false;
 
         try {
             const formData = new FormData(form);
@@ -358,18 +424,33 @@
                 return;
             }
 
-            showToast(payload.message || 'Berkas perbaikan berhasil dikirim!');
+            isSubmittedSuccess = true;
             const redirectUrl = payload.data && payload.data.redirect_url
                 ? payload.data.redirect_url
                 : @json(route('ptsp.beranda'));
 
-            window.location.href = redirectUrl;
+            if (payload.data && payload.data.no_tiket) {
+                document.getElementById('revSuccessTicket').textContent = payload.data.no_tiket;
+            }
+            if (payload.data && payload.data.status_label) {
+                document.getElementById('revSuccessStatus').textContent = payload.data.status_label;
+            }
+            if (payload.message) {
+                document.getElementById('revSuccessMessage').textContent = payload.message;
+            }
+            document.getElementById('revSuccessTrackBtn').href = redirectUrl;
+            document.getElementById('revSuccessModal').classList.remove('hidden');
+
+            submitBtn.textContent = 'Berkas Perbaikan Terkirim ✓';
+            showToast(payload.message || 'Berkas perbaikan berhasil dikirim!');
         } catch (error) {
             errBox.textContent = 'Terjadi gangguan koneksi saat mengunggah berkas perbaikan. Silakan coba kembali.';
             errBox.classList.remove('hidden');
         } finally {
-            submitBtn.disabled = false;
-            submitBtn.textContent = 'Kirim Berkas Perbaikan';
+            if (!isSubmittedSuccess) {
+                submitBtn.disabled = false;
+                submitBtn.textContent = 'Kirim Berkas Perbaikan';
+            }
         }
     }
 </script>

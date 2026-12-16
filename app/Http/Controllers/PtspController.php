@@ -509,8 +509,9 @@ class PtspController extends Controller
             ?? (\App\Models\Permohonan::statusLabel($permohonan->status));
 
         $redirectUrl = route('ptsp.beranda') . '?' . http_build_query([
-            'lacak' => $permohonan->no_tiket,
-            'no_wa' => $permohonan->no_wa,
+            'lacak'           => $permohonan->no_tiket,
+            'no_wa'           => $permohonan->no_wa,
+            'revisi_terkirim' => '1',
         ]);
 
         return response()->json([
