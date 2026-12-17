@@ -389,9 +389,22 @@ class PermohonanMasuk extends Page
             return;
         }
 
-        if ($targetStatus === Permohonan::STATUS_PERBAIKAN && $catatan === '') {
-            $this->addError('editCatatan', 'Wajib mengisi Catatan Alasan Perbaikan agar pemohon mengetahui kekurangannya.');
-            return;
+        if ($targetStatus === Permohonan::STATUS_PERBAIKAN) {
+            $hasMissingDocNote = false;
+            foreach ($this->detailDocs as $idx => $doc) {
+                if (($doc['status'] ?? 'valid') === 'revision' && trim((string) ($doc['note'] ?? '')) === '') {
+                    $this->addError("detailDocs.{$idx}.note", 'Wajib mengisi catatan perbaikan untuk berkas ini.');
+                    $hasMissingDocNote = true;
+                }
+            }
+
+            if ($hasMissingDocNote) {
+                Notification::make()
+                    ->title('Mohon isi catatan perbaikan pada setiap berkas yang ditandai Perbaiki.')
+                    ->danger()
+                    ->send();
+                return;
+            }
         }
 
         if ($this->dokumenHasilFile) {

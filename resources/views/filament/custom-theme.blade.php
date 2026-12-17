@@ -530,3 +530,17 @@
         window.addEventListener('popstate', updateAttr);
     })();
 </script>
+
+<style id="ptsp-notif-above-modal-fix">
+    /* Pastikan notifikasi Filament selalu tampil di atas modal / pop-up */
+    html body.fi-body .fi-no,
+    html body.fi-body .fi-no-notification,
+    html body.fi-body [role="status"],
+    html body.fi-body .fi-notifications {
+        z-index: 99999 !important;
+        position: relative;
+    }
+    html body.fi-body .fi-no {
+        position: fixed !important;
+    }
+</style>

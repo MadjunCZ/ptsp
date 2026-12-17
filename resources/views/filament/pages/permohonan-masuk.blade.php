@@ -607,13 +607,21 @@
                                 </div>
 
                                 @if ($isRev)
-                                    <input
-                                        type="text"
-                                        wire:model.live="detailDocs.{{ $idx }}.note"
-                                        placeholder="Catatan perbaikan khusus berkas ini (misal: scan buram / stempel terpotong)..."
-                                        class="pm-input"
-                                        style="width:100%;border-color:#fda4af;font-size:11px;padding:6px 10px;"
-                                    />
+                                    <div>
+                                        <label style="display:block;font-size:10.5px;font-weight:700;color:#9f1239;margin-bottom:3px;">
+                                            Catatan perbaikan berkas ini <span style="color:#e11d48;">* (Wajib)</span>
+                                        </label>
+                                        <input
+                                            type="text"
+                                            wire:model.live="detailDocs.{{ $idx }}.note"
+                                            placeholder="Contoh: scan buram / stempel terpotong..."
+                                            class="pm-input"
+                                            style="width:100%;border-color:#fda4af;font-size:11px;padding:6px 10px;"
+                                        />
+                                        @error("detailDocs.{$idx}.note")
+                                            <span style="display:block;font-size:11px;font-weight:700;color:#e11d48;margin-top:3px;">{{ $message }}</span>
+                                        @enderror
+                                    </div>
                                 @endif
                             </div>
                         @empty
@@ -683,7 +691,7 @@
                             <div>
                                 <label style="display:block;font-size:11px;font-weight:700;color:#334155;margin-bottom:4px;">
                                     @if ((int) $editStatus === 5)
-                                        Catatan Alasan Perbaikan <span style="color:#e11d48;">* (Wajib)</span>
+                                        Catatan Alasan Perbaikan <span style="color:#64748b;font-weight:500;">(Opsional)</span>
                                     @else
                                         Catatan Petugas (Opsional)
                                     @endif
